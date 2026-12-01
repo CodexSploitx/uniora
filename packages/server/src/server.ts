@@ -173,6 +173,8 @@ export function createUnioraServer(options: UnioraServerOptions): UnioraServer {
         logger: log,
         now: config.now,
         ...(config.webhooks.urlPolicy ? { urlPolicy: config.webhooks.urlPolicy } : {}),
+        ...(config.webhooks.integrations ? { integrations: config.webhooks.integrations } : {}),
+        ...(config.webhooks.userAgent !== undefined ? { userAgent: config.webhooks.userAgent } : {}),
         ...(config.webhooks.concurrency !== undefined ? { concurrency: config.webhooks.concurrency } : {}),
         ...(config.webhooks.timeoutMs !== undefined ? { timeoutMs: config.webhooks.timeoutMs } : {}),
         ...(config.webhooks.maxAttempts !== undefined ? { maxAttempts: config.webhooks.maxAttempts } : {}),

@@ -7,6 +7,7 @@ import { resolveMachineTokenProviders } from "./machine-token.js";
 import type { MachineTokenProvider, ResolvedMachineProviders } from "./machine-token.js";
 import { createJsonLogger } from "./logger.js";
 import type { Logger } from "./logger.js";
+import type { WebhookDispatcherOptions } from "./webhooks/dispatcher.js";
 
 /** The server refuses to start in a way that would be unsafe or ambiguous. Always fail closed. */
 export class ServerConfigError extends Error {
@@ -108,6 +109,14 @@ export interface WebhooksConfig {
   urlPolicy?: WebhookUrlPolicy;
   /** Run the dispatcher inside `listen()` (default `true`). Turn it off to run it somewhere else (`uniora webhooks run`) and keep this process for requests. */
   run?: boolean;
+  /**
+   * Also send the events of your application to the webhook endpoints of ORGANIZATIONS (see `createOrganizationWebhookService`). The
+   * `catalog` is your application's event catalog (`integrationStorage.events`); `urlPolicy` is what a customer's endpoint may point at
+   * (default: https and public hosts only, and never the operator's `urlPolicy` above). See `WebhookDispatcherOptions.integrations`.
+   */
+  integrations?: WebhookDispatcherOptions["integrations"];
+  /** The `user-agent` of every delivery. Default `uniora-webhooks/1`. */
+  userAgent?: string;
   concurrency?: number;
   timeoutMs?: number;
   maxAttempts?: number;
@@ -366,11 +375,17 @@ function resolvePlatform(input: PlatformConfig | undefined, actorProviders: read
 function resolveWebhooks(input: WebhooksConfig | undefined, storage: UnioraStorage): WebhooksConfig | undefined {
   if (input === undefined) return undefined;
   if (typeof input !== "object" || input === null || !input.storage?.endpoints || !input.storage.deliveries) throw new ServerConfigError("`webhooks.storage` is required.");
-  const known = new Set(["storage", "outbox", "urlPolicy", "run", "concurrency", "timeoutMs", "maxAttempts", "disableAfterFailures", "disableAfterMinutes", "pollIntervalMs", "retainDeliveredDays"]);
+  const known = new Set(["storage", "outbox", "urlPolicy", "run", "integrations", "userAgent", "concurrency", "timeoutMs", "maxAttempts", "disableAfterFailures", "disableAfterMinutes", "pollIntervalMs", "retainDeliveredDays"]);
   for (const key of Object.keys(input)) if (!known.has(key)) throw new ServerConfigError(`webhooks: unknown option "${key}".`);
   if (!input.outbox && !storage.outbox) throw new ServerConfigError("`webhooks` needs an outbox: pass `webhooks.outbox`, or use an organization storage that has one.");
   if (input.urlPolicy?.allowInsecureHttp === true && input.urlPolicy.allowPrivateNetworks === true && process.env.NODE_ENV === "production") {
     throw new ServerConfigError("`webhooks.urlPolicy` allows plain http and private networks together in production: that lets a registered endpoint reach your internal services.");
+  }
+  if (input.integrations !== undefined && (typeof input.integrations !== "object" || input.integrations === null || typeof input.integrations.catalog?.findByType !== "function")) {
+    throw new ServerConfigError("`webhooks.integrations.catalog` is required: pass the event catalog of your integration storage.");
+  }
+  if (input.integrations?.urlPolicy?.allowInsecureHttp === true && input.integrations.urlPolicy.allowPrivateNetworks === true && process.env.NODE_ENV === "production") {
+    throw new ServerConfigError("`webhooks.integrations.urlPolicy` allows plain http and private networks together in production: that lets a customer's endpoint reach your internal services.");
   }
   return Object.freeze({ ...input, outbox: input.outbox ?? storage.outbox });
 }

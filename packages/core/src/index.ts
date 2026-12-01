@@ -575,8 +575,14 @@ export type {
   WebhookTransaction,
 } from "./webhook/repository.js";
 export {
+  DEFAULT_MAX_ORGANIZATION_WEBHOOK_ENDPOINTS,
+  MAX_ORGANIZATION_WEBHOOK_ENDPOINTS_CAP,
+  MAX_ORGANIZATION_WEBHOOK_PENDING,
   MAX_WEBHOOK_ENDPOINTS,
   MAX_WEBHOOK_SECRET_GRACE_SECONDS,
+  WEBHOOK_FAIR_SHARE,
+  assertWebhookOrganizationsChangeable,
+  clampWebhookEndpointPage,
   assertValidCreateWebhookEndpoint,
   assertValidUpdateWebhookEndpoint,
   assertWebhookDelivery,
@@ -664,6 +670,8 @@ export type { OrganizationKeyLimiter, OrganizationKeyLimiterOptions, RateDecisio
 export { INTEGRATION_PERMISSIONS, registerIntegrationPermissions } from "./integration/permissions.js";
 export type { IntegrationPermissionKeys } from "./integration/permissions.js";
 export { createIntegrationService, organizationKeyCursor } from "./integration/service.js";
+export { createOrganizationWebhookService, publishOrganizationEvent } from "./integration/webhooks.js";
+export type { CreatedOrganizationWebhookEndpoint, OrganizationWebhookService, OrganizationWebhookServiceOptions } from "./integration/webhooks.js";
 export type {
   CreateOrganizationKeyCommand,
   CreatedOrganizationKey,

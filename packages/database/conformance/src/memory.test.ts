@@ -27,14 +27,17 @@ defineApiCredentialConformance({
 });
 
 let webhookStorage: WebhookStorage;
+let webhookOrganizations: UnioraStorage;
 defineWebhookConformance({
   name: "memory",
   async setup() {},
   async teardown() {},
   async reset() {
-    webhookStorage = createMemoryWebhookStorage();
+    webhookOrganizations = createMemoryStorage();
+    webhookStorage = createMemoryWebhookStorage({ organizations: webhookOrganizations.organizations });
   },
   storage: () => webhookStorage,
+  organizations: () => webhookOrganizations,
   probe: {
     async dumpWebhookText() {
       // The in-memory backend keeps the secret next to the endpoint; there is no table to dump, so the secret is read through the worker's door.
