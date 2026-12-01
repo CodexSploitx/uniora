@@ -48,6 +48,8 @@ import { MIGRATION_0045_WEBHOOKS } from "./migrations/0045_webhooks.js";
 import { MIGRATION_0046_IDENTITY_PROFILES } from "./migrations/0046_identity_profiles.js";
 import { MIGRATION_0047_FEATURE_DEFAULT_REASON } from "./migrations/0047_feature_default_reason.js";
 import { MIGRATION_0048_RLS_TEAM_FUNCTIONS } from "./migrations/0048_rls_team_functions.js";
+import { MIGRATION_0049_INTEGRATION_CATALOG } from "./migrations/0049_integration_catalog.js";
+import { MIGRATION_0050_ORGANIZATION_KEYS } from "./migrations/0050_organization_keys.js";
 
 interface Migration {
   readonly id: string;
@@ -104,6 +106,8 @@ const MIGRATIONS: readonly Migration[] = [
   { id: "0046_identity_profiles", sql: MIGRATION_0046_IDENTITY_PROFILES },
   { id: "0047_feature_default_reason", sql: MIGRATION_0047_FEATURE_DEFAULT_REASON },
   { id: "0048_rls_team_functions", sql: MIGRATION_0048_RLS_TEAM_FUNCTIONS },
+  { id: "0049_integration_catalog", sql: MIGRATION_0049_INTEGRATION_CATALOG },
+  { id: "0050_organization_keys", sql: MIGRATION_0050_ORGANIZATION_KEYS },
 ];
 
 /**

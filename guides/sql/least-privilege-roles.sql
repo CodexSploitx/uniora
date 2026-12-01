@@ -107,6 +107,35 @@ grant usage, select on all sequences in schema uniora to uniora_app;
 -- revoke all on schema uniora_api from uniora_app;
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- Organization API keys and the application's catalog (optional; only if your application gives each organization its own keys,
+-- see guides/integrations.md)
+--
+-- The keys of an organization live in `uniora_api.organization_keys` (migration 0050), next to the API credentials; the catalog
+-- of scopes and events the application declares lives in `uniora.integration_scopes` / `uniora.integration_events` (migration 0049).
+-- Two roles, again, and uniora_app needs NONE of this:
+--   the role of YOUR API (it AUTHENTICATES the keys, e.g. uniora_api_server above) can read a key, read the status of its
+--       organization, read the catalog's implications, and refresh `last_used_at`. It cannot create, widen or un-revoke a key.
+--   the role that manages keys (the service behind your Owner's screen, e.g. uniora_api_admin above) has full DML on the keys and
+--       the catalog, reads organizations, and appends to the audit log of the organization (every change is audited in the same transaction).
+--
+-- -- Your API (authentication):
+-- grant select on uniora_api.organization_keys to uniora_api_server;
+-- grant update (last_used_at) on uniora_api.organization_keys to uniora_api_server;
+-- grant usage on schema uniora to uniora_api_server;
+-- grant select (id, status) on uniora.organizations to uniora_api_server;
+-- grant select on uniora.integration_scopes to uniora_api_server;
+--
+-- -- The service that manages keys and the catalog:
+-- grant select, insert, update on uniora_api.organization_keys to uniora_api_admin;
+-- grant select, insert, update, delete on uniora.integration_scopes, uniora.integration_events to uniora_api_admin;
+-- grant select on uniora.organizations to uniora_api_admin;
+-- grant select, insert on uniora.audit_logs to uniora_api_admin;
+-- grant select on uniora.audit_log_checkpoints to uniora_api_admin;
+--
+-- -- And make sure the organization role can NOT mint or read keys:
+-- revoke all on uniora_api.organization_keys from uniora_app;
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- Webhooks (optional; only if you send webhooks, see guides/server.md#webhooks)
 --
 -- Webhook endpoints and their deliveries live in their OWN schema, `uniora_webhooks` (migration 0045), because an endpoint row holds
