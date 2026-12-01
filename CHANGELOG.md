@@ -4,6 +4,17 @@ All notable changes to UNIORA. Packages are released in lockstep, so one version
 
 ## Unreleased
 
+### Fixed
+
+- **`deleteRole` on a platform role that a member still holds now answers `platform_role_in_use` (HTTP `409`) on PostgreSQL 17 and later too.** The role link is `on delete restrict`, which older servers report as SQLSTATE `23503` (`foreign_key_violation`) and newer ones, PGlite included, as `23001` (`restrict_violation`, "violates RESTRICT setting of foreign key constraint"). `@uniora/postgres` only recognized `23503`, so on a newer server the raw driver error, with its table and constraint names, reached the caller: `platformErrorToHttp` returned `null` and a panel answered `500`. `isForeignKeyViolation` now covers both codes, which also keeps `violatedConstraint` and the other foreign key translations (policies, invitations, team memberships, role permissions, permission implications) correct on those servers. Memory and SQLite already answered `platform_role_in_use`; a new test over HTTP runs the case on every backend, and `guides/platform.md` and `guides/errors.md` now document the code. No API, schema or migration change.
+
+- **Repository tooling only: `cross-spawn` is overridden to `>=7.1.0 <8` in the lockfile.** `pnpm audit --prod --audit-level=high`, which CI runs, started failing on `GHSA-ghv9-86vm-4v8m` (command injection on Windows when spawning batch files, critical, versions `>=7.0.0 <7.1.0`; fixed in `7.1.0`) reached through `shadcn` in the private playground. The lockfile now resolves `7.1.2`. No published package depends on it at runtime; no API, schema or behavior change.
+
+### Documentation
+
+- **Why `@uniora/studio` pins `next` exactly, with the evidence** (`apps/studio/README.md`): the compiled output served pages on `next` `16.4.6`, `16.4.5` and `16.4.3` and failed on `16.4.1` and `16.4.0`, so even patch releases are not interchangeable and a range would let a package manager pair the output with a different Next. The decision stays; the fix reaches projects with a new Studio release.
+- **`guides/errors.md` lists the `PlatformError` codes and how `platformErrorToHttp` maps them.**
+
 ## 1.2.0 - 2026-11-17
 
 Minor release: new compatible exports (`@uniora/core/validation`, `retireFeature`) and a security update of the Next.js that `@uniora/studio` ships. No migration, no HTTP API change; to adopt it, raise every `@uniora/*` package to `^1.2.0` (they are released in lockstep) and reinstall. A `^1.1.0` range already accepts it, but a lockfile keeps `1.1.0` until you update.

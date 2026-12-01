@@ -17,7 +17,7 @@ try {
 ```
 
 Each area has its own class, all subclasses of `UnioraError`: `OrganizationError`, `MembershipError`, `RoleError`, `PermissionError`, `FeatureError`,
-`IdentityLinkError`, `InvitationError`, `AuditLogError`, `OutboxError`, `EntitlementError`, `SupportGrantError`, `TeamError`. Across a framework boundary (Next.js can load a module twice)
+`IdentityLinkError`, `InvitationError`, `AuditLogError`, `OutboxError`, `EntitlementError`, `SupportGrantError`, `TeamError`, `PlatformError`. Across a framework boundary (Next.js can load a module twice)
 compare `error.name` or `error.code` instead of `instanceof`.
 
 Errors that are not `UnioraError`: `AuthorizationDeniedError` (`@uniora/next`, thrown by `assertCan`/`assertAccess`), `SmtpConfigError` (`@uniora/mailer-smtp`), `MigrationError`
@@ -122,6 +122,12 @@ The code is `invitation_` plus the reason (`InvitationError.reason`):
 
 `team_not_found` (also for a team of another organization), `team_exists`, `team_slug_taken`, `team_external_id_taken`, `team_name_invalid`, `team_slug_invalid`, `team_external_id_invalid`, `team_data_invalid`, `team_organization_unknown`, `team_update_empty`, `team_archived`, `team_not_archived`, `team_version_conflict`, `team_invalid`, `team_parent_invalid` (missing, archived or foreign parent), `team_cycle`, `team_too_deep` (more than 8 levels), `team_has_children` (archiving a team with active sub-teams or deleting one with any).
 Team memberships: `team_membership_not_found`, `team_membership_exists`, `team_membership_invalid`, `team_membership_transition_invalid`, `team_membership_version_conflict`, `team_member_unknown` (the organization membership does not exist in that organization), `team_role_invalid`, `team_role_owner_protected`, `team_accept_forbidden`, `team_forbidden` (the team service refused the actor), `team_authorization_required` (a team write reached the storage without a valid `TeamAuthorization`).
+
+### Platform
+
+`PlatformError`s, raised by `createPlatformService` and by the platform storages (see [Platform administrators](./platform.md)): `platform_invalid`, `platform_forbidden`, `platform_step_up_required`, `platform_authorization_required`, `platform_already_initialized`, `platform_not_initialized`, `platform_permission_invalid`, `platform_role_invalid`, `platform_role_exists`, `platform_role_not_found`, `platform_role_system` (a system role cannot be changed or deleted), `platform_role_in_use` (deleting a role that a platform member still holds), `platform_member_invalid`, `platform_member_exists`, `platform_member_not_found`, `platform_grant_not_found`, `platform_organization_not_found`, `platform_last_admin`, `platform_self_change`, `platform_escalation`, `platform_version_conflict`, `platform_support_unavailable`.
+
+`platformErrorToHttp` maps the conflicts (`platform_role_exists`, `platform_member_exists`, `platform_role_in_use`, `platform_version_conflict`, `platform_last_admin`, `platform_already_initialized`) to `409`, the unknown ones to `404`, the refusals (`platform_forbidden`, `platform_escalation`, `platform_self_change`, `platform_role_system`) to a plain `403`, `platform_step_up_required` to `428`, and the wiring errors (`platform_authorization_required`, `platform_support_unavailable`, `platform_not_initialized`) to `500`; anything that is not a `PlatformError` returns `null` and is a real failure to let propagate. A refusal of the same rule is the same `code` on memory, SQLite and PostgreSQL: the storages translate what the database reports (a trigger, or a foreign key that stopped the delete) and never let the driver's own error, with its table and constraint names, reach the caller.
 
 ### Access (who may change whom)
 
