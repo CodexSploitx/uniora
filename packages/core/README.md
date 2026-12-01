@@ -37,6 +37,7 @@ const unlocked = await engine.access.check({ identity, organizationId, permissio
 | Members and ownership | `storage.memberships`, `transferOwnership`, `leaveOrganization` (the last Owner can never leave) |
 | Roles, permissions, features | `storage.roles`, `storage.permissions`, `storage.features`, `retireFeature` (remove a feature from the catalog in one idempotent call) |
 | Invitations | `createInvitationService` (`invite`, `resend`, `revoke`, `preview`, `accept`), `invitationErrorToHttp` |
+| Deleting an organization | `deleteOrganization` (batched, resumable; you choose `retain` or `erase` for its audit trail), `resumeOrganizationDeletion`, `storage.organizationDeletions` ([guide](https://github.com/CodexSploitx/uniora/blob/main/guides/organization-deletion.md)) |
 | Audit | `storage.auditLogs`, `createAuditedStorage`, `auditLogs.verifyIntegrity()` (append-only, hash-chained) |
 | Identity | `Identity`, `storage.identityLinks` (migrate providers without losing anything) |
 | Browser | `@uniora/core/validation`: the pure name, slug and key helpers, with no `node:*` import (see below) |

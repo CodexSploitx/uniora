@@ -17,7 +17,7 @@ const harness: WebhookHarness = {
   },
   async reset() {
     await pool.query("truncate table uniora_webhooks.deliveries, uniora_webhooks.endpoints cascade");
-    await pool.query("truncate table uniora.audit_logs, uniora.audit_log_checkpoints cascade");
+    await pool.query("truncate table uniora.audit_logs, uniora.audit_log_checkpoints, uniora.audit_log_erasures cascade");
   },
   storage: () => createPostgresWebhookStorage(pool),
   probe: {

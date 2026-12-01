@@ -12,6 +12,7 @@ Start with **Getting started**, read **Concepts** once, and keep the **Reference
 | Guard routes in Express or Next.js and hide UI in React | [Frameworks](frameworks.md) |
 | Invite people by e-mail, accept invitations, write your own sender | [Invitations](invitations.md) |
 | Read, verify and prune the audit log | [Audit log](audit-log.md) |
+| Delete an organization for good (batched, resumable, with a choice for its audit trail) | [Deleting an organization](organization-deletion.md) |
 | Use `npx uniora …` and Studio, and set environment variables | [CLI, Studio and configuration](cli-and-studio.md) |
 | Translate or branch on an error | [Errors](errors.md) |
 | Run UNIORA as its own service your backends call over HTTP, with API keys and a typed client | [The server](server.md) and the [API reference](server-api.md) |

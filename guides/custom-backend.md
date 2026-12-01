@@ -25,6 +25,7 @@ defineStorageConformance({
 What the suite checks that is easy to get wrong:
 
 - **Atomicity**: the last active Owner can't be removed, blocked or demoted even by two requests at once; `consume` never passes a limit; `claim` never hands one outbox event to two workers; a rolled-back `transaction` leaves no rows (and no outbox events).
+- **Deleting an organization**: the `organizationDeletions` repository (batched purge, tombstone without name or slug, retired ids, `retain` and `erase` of the audit trail with a chain that still verifies, resumability) and, through `deletionProbe`, what the database itself must refuse (an organization row removed outside a deletion, an audit entry deleted by hand, a tombstone edited).
 - **Tenant isolation**: a role, membership or invitation of another organization is never trusted.
 - **The audit log is tamper-evident**: append-only, hash-chained, retention only through the privileged path.
 - **Fail closed**: unknown, malformed or blocked means denied, never an exception that a caller could mistake for "allowed".

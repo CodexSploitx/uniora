@@ -4,9 +4,18 @@ import { sameIdentity } from "../identity/types.js";
 import type { Organization, OrganizationStatus } from "../organization/types.js";
 import { assertOrganizationStatus, sanitizeStatusReason } from "../organization/status.js";
 import type { CreateOrganizationInput, OrganizationRepository } from "../organization/repository.js";
+import type {
+  BeginOrganizationDeletionInput,
+  DeletedOrganization,
+  OrganizationDeletion,
+  OrganizationDeletionAudit,
+  OrganizationDeletionRepository,
+  PurgeOrganizationResult,
+} from "../organization/deletion.js";
+import { assertDeletionAudit, emptyDeletionCounts, sanitizeDeletionReason } from "../organization/deletion.js";
 import { OrganizationError, assertValidSlug, resolveOrganizationSlug, sanitizeOrganizationName } from "../organization/slug.js";
 import type { Membership, MembershipStatus } from "../membership/types.js";
-import { createMemoryPolicyRepository } from "../policy/memory.js";
+import { createMemoryPolicyStore } from "../policy/memory.js";
 import { createMemoryProfileRepository } from "../profile/memory.js";
 import { MAX_PROFILE_BATCH } from "../profile/profiles.js";
 import type { BlockMembershipInput, CreateMembershipInput, MembershipListing, MembershipRepository, SearchMembershipsOptions } from "../membership/repository.js";
@@ -125,13 +134,21 @@ export function createMemoryStorage(): UnioraStorage {
   const features = new Map<string, Feature>();
   const featureDefinitions = new Map<string, FeatureDefinition>();
   const auditLogs: AuditLogEntry[] = [];
-  // Hash chain, index-aligned with `auditLogs` (audit F-04).
-  const auditChain: Array<{ prev: string | null; hash: string }> = [];
+  // Hash chain, index-aligned with `auditLogs` (audit F-04). `position` is the entry's number in the whole log: it never
+  // changes, even when other entries are removed (retention, or erasing a deleted organization).
+  const auditChain: Array<{ prev: string | null; hash: string; position: number }> = [];
   let auditTail: Promise<void> = Promise.resolve();
-  // Retention checkpoint: how many entries `pruneBefore` removed from the front, and the hash of the last one.
-  // Positions stay stable (position = auditPruned + index + 1) and the chain is verified from this hash.
+  let auditPosition = 0;
+  let auditHead: string | null = null;
+  // Retention checkpoint: how many entries `pruneBefore` removed from the front, and the position and hash of the last one.
+  // The chain is verified from this hash.
   let auditPruned = 0;
-  let auditCheckpointHash: string | null = null;
+  let auditCheckpoint: { position: number; hash: string } | null = null;
+  // Entries erased because their organization was deleted: only position and hash are kept, so the chain still verifies.
+  const auditErased = new Map<number, string>();
+  // Deletion of organizations: the ones in progress and the tombstones of the finished ones.
+  const deletionJobs = new Map<string, OrganizationDeletion>();
+  const tombstones = new Map<string, DeletedOrganization>();
   const chainFields = (entry: AuditLogEntry): ChainedAuditFields => ({
     id: entry.id,
     organizationId: entry.organizationId ?? null,
@@ -258,6 +275,7 @@ export function createMemoryStorage(): UnioraStorage {
 
       // The databases reject a repeated id with their primary key; without this the memory backend would silently REPLACE the organization.
       if (organizations.has(input.id)) throw new OrganizationError(`An organization with id "${input.id}" already exists.`);
+      if (tombstones.has(input.id)) throw new OrganizationError(`The id "${input.id}" belonged to a deleted organization and is never reused.`, "organization_id_retired");
 
       const slugTaken = [...organizations.values()].some((o) => o.slug === slug);
       if (slugTaken) {
@@ -317,6 +335,7 @@ export function createMemoryStorage(): UnioraStorage {
       const existing = organizations.get(id);
       if (!existing) return null;
       if (existing.status === status) return copy(existing);
+      if (deletionJobs.has(id)) throw new OrganizationError("This organization is being deleted and cannot change status.", "organization_deleting");
       const updated: Organization = {
         ...existing,
         status,
@@ -1263,27 +1282,44 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
   // Append-only: this object exposes no method that removes or mutates an
   // existing entry, only `push` (via `record`) — enforcing at the API level
   // that nothing here can tamper with audit history (skill §26/§70).
+  /** Entries erased with `audit: "erase"` that no deletion record vouches for. */
+  function unaccountedErasures(): number {
+    let accounted = 0;
+    for (const deleted of tombstones.values()) if (deleted.audit === "erase") accounted += deleted.removed.auditEntries;
+    for (const job of deletionJobs.values()) if (job.audit === "erase") accounted += job.removed.auditEntries;
+    return Math.max(0, auditErased.size - accounted);
+  }
+
   async function verifyChain(): Promise<AuditIntegrityReport> {
-    let prev: string | null = auditCheckpointHash;
-    const pruned =
-      auditPruned > 0 && auditCheckpointHash !== null
-        ? { pruned: { through: { position: auditPruned, hash: auditCheckpointHash }, removed: auditPruned } }
-        : {};
-    for (let index = 0; index < auditLogs.length; index++) {
-      const entry = auditLogs[index]!;
-      const link = auditChain[index]!;
-      if (link.prev !== prev) return { ok: false, checked: index, broken: { id: entry.id, reason: "chain_broken" }, ...pruned };
+    let prev: string | null = auditCheckpoint?.hash ?? null;
+    const floor = auditCheckpoint?.position ?? 0;
+    const pruned = auditCheckpoint !== null ? { pruned: { through: { ...auditCheckpoint }, removed: auditPruned } } : {};
+    // Live entries and erased ones, in position order: an erased entry only has its hash to offer, and the entry after it must point at it.
+    const stream: Array<{ position: number; erasedHash?: string; index?: number }> = [
+      ...auditChain.map((link, index) => ({ position: link.position, index })),
+      ...[...auditErased].filter(([position]) => position > floor).map(([position, hash]) => ({ position, erasedHash: hash })),
+    ].sort((a, b) => a.position - b.position);
+    let checked = 0;
+    let head: { position: number; hash: string } | undefined;
+    for (const item of stream) {
+      if (item.erasedHash !== undefined) {
+        prev = item.erasedHash;
+        head = { position: item.position, hash: item.erasedHash };
+        continue;
+      }
+      const entry = auditLogs[item.index!]!;
+      const link = auditChain[item.index!]!;
+      if (link.prev !== prev) return { ok: false, checked, broken: { id: entry.id, reason: "chain_broken" }, ...pruned };
       if (link.hash !== (await computeAuditEntryHash(prev, chainFields(entry)))) {
-        return { ok: false, checked: index, broken: { id: entry.id, reason: "content_mismatch" }, ...pruned };
+        return { ok: false, checked, broken: { id: entry.id, reason: "content_mismatch" }, ...pruned };
       }
       prev = link.hash;
+      head = { position: link.position, hash: link.hash };
+      checked += 1;
     }
-    return {
-      ok: true,
-      checked: auditLogs.length,
-      head: prev === null ? undefined : { position: auditPruned + auditLogs.length, hash: prev },
-      ...pruned,
-    };
+    const unaccounted = unaccountedErasures();
+    const erased = auditErased.size > 0 ? { erased: { entries: auditErased.size, unaccounted } } : {};
+    return { ok: unaccounted === 0, checked, ...(head ? { head } : {}), ...erased, ...pruned };
   }
 
   const auditLogRepository: AuditLogRepository = {
@@ -1300,10 +1336,11 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
           metadata: input.metadata,
           createdAt: new Date(),
         };
-        const prev = auditChain.length > 0 ? auditChain[auditChain.length - 1]!.hash : null;
+        const prev = auditHead;
         const hash = await computeAuditEntryHash(prev, chainFields(entry));
         auditLogs.push(entry);
-        auditChain.push({ prev, hash });
+        auditChain.push({ prev, hash, position: ++auditPosition });
+        auditHead = hash;
         return entry;
       });
       auditTail = run.then(
@@ -1314,7 +1351,7 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
     },
     async verifyIntegrity(options?: AuditIntegrityOptions): Promise<AuditIntegrityReport> {
       const report = await verifyChain();
-      return applyAnchor(report, options?.anchor, async (position) => auditChain[position - auditPruned - 1]?.hash ?? null);
+      return applyAnchor(report, options?.anchor, async (position) => auditChain.find((link) => link.position === position)?.hash ?? auditErased.get(position) ?? null);
     },
     async pruneBefore(input: PruneAuditLogInput): Promise<PruneAuditLogResult> {
       const before = assertPruneCutoff(input.before);
@@ -1325,11 +1362,11 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
         let count = 0;
         while (count < auditLogs.length - 1 && auditLogs[count]!.createdAt.getTime() < before.getTime()) count++;
         if (count === 0) return { removed: 0 };
-        const through = { position: auditPruned + count, hash: auditChain[count - 1]!.hash };
+        const through = { position: auditChain[count - 1]!.position, hash: auditChain[count - 1]!.hash };
         auditLogs.splice(0, count);
         auditChain.splice(0, count);
         auditPruned += count;
-        auditCheckpointHash = through.hash;
+        auditCheckpoint = through;
         const entry: AuditLogEntry = {
           id: `audit-pruned:${randomId()}`,
           actor: input.actor,
@@ -1337,9 +1374,11 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
           metadata: { before: before.toISOString(), removed: count, throughPosition: through.position },
           createdAt: new Date(),
         };
-        const prev = auditChain[auditChain.length - 1]!.hash;
+        const prev = auditHead;
+        const hash = await computeAuditEntryHash(prev, chainFields(entry));
         auditLogs.push(entry);
-        auditChain.push({ prev, hash: await computeAuditEntryHash(prev, chainFields(entry)) });
+        auditChain.push({ prev, hash, position: ++auditPosition });
+        auditHead = hash;
         return { removed: count, through };
       });
       auditTail = run.then(
@@ -2184,11 +2223,180 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
     },
   };
 
-  const policyRepository = createMemoryPolicyRepository((organizationId) => organizations.has(organizationId));
+
+  const emptyCounts = emptyDeletionCounts;
+  const cloneJob = (job: OrganizationDeletion): OrganizationDeletion => structuredClone(job);
+  const cloneTombstone = (row: DeletedOrganization): DeletedOrganization => structuredClone(row);
+  const jobOrThrow = (organizationId: string): OrganizationDeletion => {
+    const job = deletionJobs.get(organizationId);
+    if (!job) throw new OrganizationError(`Organization ${organizationId} is not being deleted.`, "organization_not_deleting");
+    return job;
+  };
+
+  /** Erases up to `limit` audit entries of an organization, never the newest entry of the whole log (the chain continues from it). */
+  function eraseAudit(organizationId: string, limit: number): number {
+    let removed = 0;
+    for (let index = 0; index < auditLogs.length - 1 && removed < limit; ) {
+      if (auditLogs[index]!.organizationId !== organizationId) {
+        index += 1;
+        continue;
+      }
+      auditErased.set(auditChain[index]!.position, auditChain[index]!.hash);
+      auditLogs.splice(index, 1);
+      auditChain.splice(index, 1);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  /** Removes up to `limit` things of one area of an organization. */
+  function purgeArea(job: OrganizationDeletion, area: keyof OrganizationDeletion["removed"], limit: number): number {
+    const id = job.organizationId;
+    let removed = 0;
+    const take = <T,>(rows: Iterable<T>, remove: (row: T) => void): void => {
+      for (const row of [...rows]) {
+        if (removed >= limit) break;
+        remove(row);
+        removed += 1;
+      }
+    };
+    switch (area) {
+      case "members":
+        take([...memberships.values()].filter((m) => m.organizationId === id), (m) => {
+          memberships.delete(m.id);
+          for (const row of [...teamMemberships.values()]) if (row.membershipId === m.id) teamMemberships.delete(row.id);
+        });
+        break;
+      case "invitations":
+        take([...invitations.values()].filter((i) => i.organizationId === id), (i) => {
+          invitations.delete(i.id);
+          invitationIdempotency.delete(i.id);
+          invitationTokenHashes.delete(i.id);
+        });
+        break;
+      case "teams":
+        take([...teams.values()].filter((t) => t.organizationId === id), (t) => {
+          teams.delete(t.id);
+          for (const row of [...teamMemberships.values()]) if (row.teamId === t.id) teamMemberships.delete(row.id);
+        });
+        break;
+      case "supportGrants":
+        take([...supportGrants.values()].filter((g) => g.organizationId === id), (g) => supportGrants.delete(g.id));
+        break;
+      case "outboxEvents":
+        if (job.audit === "erase") {
+          take([...outboxEvents.values()].filter((e) => e.organizationId === id && e.type !== "organization.deleted"), (e) => {
+            outboxEvents.delete(e.id);
+            outboxLeases.delete(e.id);
+          });
+        }
+        break;
+      case "auditEntries":
+        if (job.audit === "erase") removed = eraseAudit(id, limit);
+        break;
+    }
+    job.removed[area] += removed;
+    return removed;
+  }
+
+  const AREA_ORDER = ["members", "invitations", "teams", "supportGrants", "outboxEvents", "auditEntries"] as const;
+
+  const organizationDeletionRepository: OrganizationDeletionRepository = {
+    async begin(input: BeginOrganizationDeletionInput) {
+      const audit: OrganizationDeletionAudit = assertDeletionAudit(input.audit);
+      const reason = sanitizeDeletionReason(input.reason);
+      assertAuditInput({ actor: input.actor, action: "organization.deletion_started" });
+      const organization = organizations.get(input.organizationId);
+      if (!organization) throw new OrganizationError(`Organization not found: ${input.organizationId}`, "organization_not_found");
+      const existing = deletionJobs.get(input.organizationId);
+      if (existing) {
+        if (existing.audit !== audit) {
+          throw new OrganizationError(`This organization is already being deleted with audit "${existing.audit}".`, "organization_deletion_conflict");
+        }
+        return { deletion: cloneJob(existing), created: false };
+      }
+      if (organization.status !== "archived") {
+        throw new OrganizationError("An organization must be archived before it is deleted.", "organization_not_archived");
+      }
+      const job: OrganizationDeletion = {
+        organizationId: input.organizationId,
+        requestedBy: { provider: input.actor.provider, subject: input.actor.subject },
+        reason,
+        audit,
+        requestedAt: new Date(),
+        removed: emptyCounts(),
+      };
+      deletionJobs.set(job.organizationId, job);
+      return { deletion: cloneJob(job), created: true };
+    },
+    async purge(organizationId, options): Promise<PurgeOrganizationResult> {
+      const job = jobOrThrow(organizationId);
+      const limit = Math.max(1, Math.floor(options.limit));
+      for (const area of AREA_ORDER) {
+        const removed = purgeArea(job, area, limit);
+        if (removed > 0) return { area, removed, done: false };
+      }
+      return { area: null, removed: 0, done: true };
+    },
+    async complete(organizationId) {
+      const job = jobOrThrow(organizationId);
+      const organization = organizations.get(organizationId);
+      if (!organization) throw new OrganizationError(`Organization not found: ${organizationId}`, "organization_not_found");
+      // Whatever the batches did not reach (normally nothing), then the rest of what hangs from the organization.
+      for (const area of AREA_ORDER) while (purgeArea(job, area, Number.MAX_SAFE_INTEGER) > 0);
+      for (const [id, role] of [...roles]) if (role.organizationId === organizationId) roles.delete(id);
+      for (const [key, feature] of [...features]) if (feature.organizationId === organizationId) features.delete(key);
+      for (const map of [entitlementLimits, entitlementUsage]) {
+        for (const key of [...map.keys()]) if (key.split("\u0000")[0] === organizationId) map.delete(key);
+      }
+      policyStore.purgeOrganization(organizationId);
+      organizations.delete(organizationId);
+      deletionJobs.delete(organizationId);
+      const tombstone: DeletedOrganization = {
+        id: organizationId,
+        createdAt: organization.createdAt,
+        deletedAt: new Date(),
+        deletedBy: { ...job.requestedBy },
+        reason: job.reason,
+        audit: job.audit,
+        removed: { ...job.removed },
+      };
+      tombstones.set(organizationId, tombstone);
+      return cloneTombstone(tombstone);
+    },
+    async findInProgress(organizationId) {
+      const job = deletionJobs.get(organizationId);
+      return job ? cloneJob(job) : null;
+    },
+    async findDeleted(organizationId) {
+      const row = tombstones.get(organizationId);
+      return row ? cloneTombstone(row) : null;
+    },
+    async searchInProgress(options = {}) {
+      const after = options.after;
+      return [...deletionJobs.values()]
+        .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime() || (a.organizationId < b.organizationId ? -1 : 1))
+        .filter((job) => !after || job.requestedAt.getTime() > after.at.getTime() || (job.requestedAt.getTime() === after.at.getTime() && job.organizationId > after.id))
+        .slice(0, options.limit ?? 100)
+        .map(cloneJob);
+    },
+    async searchDeleted(options = {}) {
+      const after = options.after;
+      return [...tombstones.values()]
+        .sort((a, b) => b.deletedAt.getTime() - a.deletedAt.getTime() || (a.id < b.id ? 1 : -1))
+        .filter((row) => !after || row.deletedAt.getTime() < after.at.getTime() || (row.deletedAt.getTime() === after.at.getTime() && row.id < after.id))
+        .slice(0, options.limit ?? 100)
+        .map(cloneTombstone);
+    },
+  };
+
+  const policyStore = createMemoryPolicyStore((organizationId) => organizations.has(organizationId));
+  const policyRepository = policyStore.repository;
   const profileRepository = createMemoryProfileRepository();
 
   return {
     organizations: organizationRepository,
+    organizationDeletions: organizationDeletionRepository,
     memberships: membershipRepository,
     roles: roleRepository,
     permissions: permissionRepository,
@@ -2208,6 +2416,7 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
       // database (e.g. Postgres) must run `callback` inside a DB transaction.
       return callback({
         organizations: organizationRepository,
+        organizationDeletions: organizationDeletionRepository,
         memberships: membershipRepository,
         roles: roleRepository,
         permissions: permissionRepository,

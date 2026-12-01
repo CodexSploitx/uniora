@@ -65,6 +65,13 @@ export interface AuditIntegrityReport {
    * recorded then. `through` is the last removed entry (its position and hash), `removed` how many entries went in total.
    */
   pruned?: { through: { position: number; hash: string }; removed: number };
+  /**
+   * Present once the entries of deleted organizations were erased (`deleteOrganization` with `audit: "erase"`): the chain is
+   * verified THROUGH them, using only the position and hash each one left behind. `entries` is how many were erased;
+   * `unaccounted` how many of them no deletion record (a tombstone or an organization being deleted) vouches for. Anything
+   * above 0 makes `ok` false: somebody erased entries outside `deleteOrganization`.
+   */
+  erased?: { entries: number; unaccounted: number };
   /** The first entry that fails verification, when `ok` is false. */
   broken?: { id: string; reason: "content_mismatch" | "chain_broken" };
 }

@@ -33,7 +33,7 @@ declare t text;
 begin
   for t in
     select tablename from pg_tables
-    where schemaname = 'uniora' and tablename not in ('audit_logs', 'audit_log_checkpoints', 'schema_migrations')
+    where schemaname = 'uniora' and tablename not in ('audit_logs', 'audit_log_checkpoints', 'audit_log_erasures', 'schema_migrations')
   loop
     execute format('grant select, insert, update, delete on uniora.%I to uniora_app', t);
   end loop;
@@ -44,6 +44,22 @@ grant select, insert on uniora.audit_logs to uniora_app;
 -- Retention checkpoints: read-only for the app. `uniora.prune_audit_logs` (the only way to delete audit rows) is
 -- NOT granted to uniora_app; give it to the role of your retention job instead.
 grant select on uniora.audit_log_checkpoints to uniora_app;
+-- Erasure record (migration 0049): the proof of which audit entries a deletion with `audit: "erase"` removed. Read-only for the app:
+-- only `uniora.erase_organization_audit` (security definer, below) writes it.
+grant select on uniora.audit_log_erasures to uniora_app;
+
+-- Deleting an organization for good (migration 0049, guides/organization-deletion.md). `deleteOrganization` needs the DML above and, ONLY
+-- for `audit: "erase"`, EXECUTE on the function that removes an organization's audit entries (revoked from public on purpose, like the
+-- retention function). Grant it to the role that runs deletions, and to nobody else; with `audit: "retain"` nothing more is needed.
+-- If the same role serves requests, a compromised application could erase the audit entries of any organization that is being deleted,
+-- so prefer a job that connects as a role of its own:
+--
+--   create role uniora_deleter login password '...' nosuperuser nocreaterole nocreatedb;
+--   grant usage on schema uniora to uniora_deleter;
+--   grant select, insert, update, delete on all tables in schema uniora to uniora_deleter;   -- then revoke from audit_logs below
+--   revoke update, delete on uniora.audit_logs, uniora.audit_log_checkpoints, uniora.audit_log_erasures from uniora_deleter;
+--   grant usage, select on all sequences in schema uniora to uniora_deleter;
+--   grant execute on function uniora.erase_organization_audit(text, integer) to uniora_deleter;
 
 -- The migration ledger is read-only for the app (`doctor` reads it; only the migrator writes it).
 grant select on uniora.schema_migrations to uniora_app;

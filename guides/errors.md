@@ -39,6 +39,13 @@ and `SqliteUrlError` (storage packages), and `TypeError`/`RangeError` for progra
 | `membership_version_conflict` | `assignRole`, `unassignRole`, `block` or `unblock` was given an `expectedVersion` and the membership has changed since it was read. Nothing was changed: read it again and retry. |
 | `organization_version_conflict` | `update` was given an `expectedVersion` and the organization has changed since it was read. Nothing was changed: read it again and retry. |
 | `organization_invalid` | Any other invalid input. |
+| `organization_not_archived` | `organizationDeletions.begin` on an organization that is not archived (`deleteOrganization` archives it first). |
+| `organization_deleting` | `setStatus` on an organization whose deletion started: it can never be reactivated. |
+| `organization_not_deleting` | `purge` / `complete` with no deletion in progress. |
+| `organization_deletion_invalid` | `deleteOrganization` without a valid `reason` (1 to 500 characters), `audit` (`"retain"` or `"erase"`), `batchSize` or actor. |
+| `organization_deletion_conflict` | The organization is already being deleted with the other `audit` choice. |
+| `organization_confirmation_mismatch` | `confirmSlug` is not the organization's current slug; nothing was deleted. |
+| `organization_id_retired` | `organizations.create` with the id of a deleted organization: ids are never reused. |
 
 ### Membership
 

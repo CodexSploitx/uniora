@@ -547,6 +547,8 @@ export const en = {
   "activity.memberUnblocked": "Member unblocked",
   "activity.memberSuspended": "Member suspended",
   "activity.organizationStatusChanged": "Organization status changed",
+  "activity.organizationDeletionStarted": "Organization deletion started",
+  "activity.organizationDeleted": "Organization deleted",
   "activity.organizationUpdated": "Organization updated",
   "activity.ownerRoleAssigned": "Owner role assigned",
   "activity.ownerRoleUnassigned": "Owner role removed",

@@ -16,6 +16,7 @@ import { createTeamRepository } from "./repositories/team.js";
 import { createTeamMembershipRepository } from "./repositories/team-membership.js";
 import { createPolicyRepository } from "./repositories/policy.js";
 import { createProfileRepository } from "./repositories/profile.js";
+import { createOrganizationDeletionRepository } from "./repositories/organization-deletion.js";
 
 function createTransactionScope(db: Queryable, pool?: Pool): UnioraTransaction {
   // Built once and passed into `createIdentityLinkRepository` too: `link()`
@@ -48,6 +49,8 @@ function createTransactionScope(db: Queryable, pool?: Pool): UnioraTransaction {
     // `pool` only at the top level, like `memberships`: a policy write opens its own transaction there (inside `storage.transaction()` it joins the caller's).
     policies: createPolicyRepository(db, pool),
     profiles: createProfileRepository(db),
+    // `pool` only at the top level, like `policies`: begin/purge/complete open their own short transaction there.
+    organizationDeletions: createOrganizationDeletionRepository(db, pool),
     // Only meaningful inside `storage.transaction()` (xact-scoped lock); released on commit/rollback.
     async lock(key: string): Promise<void> {
       await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);

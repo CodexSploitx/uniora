@@ -11,3 +11,5 @@ export { defineApiCredentialConformance } from "./api-suite.js";
 export type { ApiHarness } from "./api-suite.js";
 export { defineWebhookConformance } from "./webhook-suite.js";
 export type { WebhookHarness } from "./webhook-suite.js";
+export { defineOrganizationDeletionConformance } from "./deletion-suite.js";
+export type { DeletionHarness, DeletionProbe } from "./deletion-suite.js";

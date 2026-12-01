@@ -75,6 +75,13 @@ export type OrganizationErrorCode =
   | "organization_status_invalid"
   | "organization_update_empty"
   | "organization_version_conflict"
+  | "organization_not_archived"
+  | "organization_deleting"
+  | "organization_not_deleting"
+  | "organization_deletion_invalid"
+  | "organization_deletion_conflict"
+  | "organization_confirmation_mismatch"
+  | "organization_id_retired"
   | "organization_invalid";
 
 export type IdentityLinkErrorCode =

@@ -29,6 +29,30 @@ export type {
 } from "./organization/create-with-owner.js";
 export { createOrganizationWithOwner } from "./organization/create-with-owner.js";
 export { OrganizationError, assertValidSlug, resolveOrganizationSlug, sanitizeOrganizationName, slugify } from "./organization/slug.js";
+export type {
+  BeginOrganizationDeletionInput,
+  DeletedOrganization,
+  OrganizationDeletion,
+  OrganizationDeletionArea,
+  OrganizationDeletionAudit,
+  OrganizationDeletionCounts,
+  OrganizationDeletionCursor,
+  OrganizationDeletionRepository,
+  PurgeOrganizationResult,
+} from "./organization/deletion.js";
+export {
+  DEFAULT_DELETION_BATCH_SIZE,
+  MAX_DELETION_BATCH_SIZE,
+  MAX_DELETION_REASON_LENGTH,
+  ORGANIZATION_DELETION_AREAS,
+  ORGANIZATION_DELETION_AUDIT_MODES,
+  assertDeletionAudit,
+  assertDeletionBatchSize,
+  emptyDeletionCounts,
+  sanitizeDeletionReason,
+} from "./organization/deletion.js";
+export type { DeleteOrganizationInput, DeleteOrganizationOptions, DeleteOrganizationResult } from "./organization/delete.js";
+export { deleteOrganization, resumeOrganizationDeletion } from "./organization/delete.js";
 
 export type { Membership, MembershipBlock, MembershipStatus } from "./membership/types.js";
 export type {

@@ -104,6 +104,10 @@ export function describeActivity(
       return { title: t("activity.memberSuspended"), detail: who, tone: "warning" };
     case "organization.status_changed":
       return { title: t("activity.organizationStatusChanged"), detail: meta(item, "status") ?? meta(item, "to"), tone: "warning" };
+    case "organization.deletion_started":
+      return { title: t("activity.organizationDeletionStarted"), detail: meta(item, "reason"), tone: "destructive" };
+    case "organization.deleted":
+      return { title: t("activity.organizationDeleted"), detail: meta(item, "reason") ?? item.target?.id, tone: "destructive" };
     case "organization.renamed":
     case "organization.updated":
       return { title: t("activity.organizationUpdated"), detail: meta(item, "name") ?? meta(item, "to"), tone: "info" };

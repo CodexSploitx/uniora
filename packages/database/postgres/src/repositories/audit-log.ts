@@ -157,7 +157,11 @@ export function createAuditLogRepository(db: Queryable): AuditLogRepository {
     async verifyIntegrity(options?: AuditIntegrityOptions): Promise<AuditIntegrityReport> {
       const report = await verifyChain();
       return applyAnchor(report, options?.anchor, async (position) => {
-        const found = await db.query<{ hash: string }>("select hash from uniora.audit_logs where seq = $1", [position]);
+        // An erased entry still vouches for its hash through the erasure record, so an anchor on it keeps resolving.
+        const found = await db.query<{ hash: string }>(
+          "select hash from uniora.audit_logs where seq = $1 union all select hash from uniora.audit_log_erasures where seq = $1 limit 1",
+          [position],
+        );
         return found.rows[0]?.hash ?? null;
       });
     },
@@ -178,12 +182,27 @@ export function createAuditLogRepository(db: Queryable): AuditLogRepository {
     if (row.broken_id !== null && row.broken_reason !== null) {
       return { ok: false, checked, broken: { id: row.broken_id, reason: row.broken_reason }, ...pruned };
     }
+    const erased = await erasedSummary();
     return {
-      ok: true,
+      ok: erased === undefined || erased.unaccounted === 0,
       checked,
       head: row.head_hash !== null && row.head_seq !== null ? { position: Number(row.head_seq), hash: row.head_hash } : undefined,
+      ...(erased ? { erased } : {}),
       ...pruned,
     };
+  }
+
+  /** How many entries were erased, and how many of them no deletion record (a tombstone or a deletion in progress) vouches for. */
+  async function erasedSummary(): Promise<AuditIntegrityReport["erased"]> {
+    const result = await db.query<{ entries: string; accounted: string | null }>(
+      `select (select count(*) from uniora.audit_log_erasures)::text as entries,
+              ((select coalesce(sum((removed ->> 'auditEntries')::bigint), 0) from uniora.deleted_organizations where audit_mode = 'erase')
+             + (select coalesce(sum((removed ->> 'auditEntries')::bigint), 0) from uniora.organization_deletions where audit_mode = 'erase'))::text as accounted`,
+    );
+    const row = result.rows[0];
+    const entries = Number(row?.entries ?? 0);
+    if (!row || entries === 0) return undefined;
+    return { entries, unaccounted: Math.max(0, entries - Number(row.accounted ?? 0)) };
   }
 
   /** The newest retention checkpoint and the total removed so far, or nothing when the log was never pruned. */

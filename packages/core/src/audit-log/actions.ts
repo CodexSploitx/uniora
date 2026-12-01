@@ -9,6 +9,8 @@ export const AUDIT_ACTIONS = [
   "organization.updated",
   "organization.status_changed",
   "organization.ownership_transferred",
+  "organization.deletion_started",
+  "organization.deleted",
   "membership.created",
   "membership.deleted",
   "membership.left",

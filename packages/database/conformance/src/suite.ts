@@ -22,6 +22,7 @@ import {
   transferOwnership,
 } from "@uniora/core";
 import { defineAccessScenarios } from "./access-suite.js";
+import { defineOrganizationDeletionConformance } from "./deletion-suite.js";
 import type { StorageHarness } from "./harness.js";
 import { definePolicyConformance } from "./policy-suite.js";
 import { defineProfileConformance } from "./profile-suite.js";
@@ -54,6 +55,7 @@ export function defineStorageConformance(harness: StorageHarness, adapterSpecifi
     defineAccessScenarios(harness);
     definePolicyConformance(harness);
     defineProfileConformance(harness);
+    defineOrganizationDeletionConformance(harness);
 
     it("persists organizations, deriving a slug from the name", async () => {
       const storage = harness.storage();

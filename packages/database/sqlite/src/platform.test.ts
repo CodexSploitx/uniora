@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { definePlatformConformance, type PlatformHarness } from "@uniora/storage-conformance";
 import { applyMigrations } from "./migrate.js";
-import { AUDIT_APPEND_ONLY_TRIGGERS } from "./migrations/0003_audit_log_integrity.js";
+import { AUDIT_APPEND_ONLY_TRIGGERS_V2, ORGANIZATION_GUARD_TRIGGERS } from "./migrations/0033_organization_deletion.js";
 import { AUDIT_CHECKPOINT_TRIGGERS } from "./migrations/0007_audit_log_retention.js";
 import { MIGRATION_0022_PLATFORM } from "./migrations/0022_platform.js";
 import { MIGRATION_0023_PLATFORM_HARDENING } from "./migrations/0023_platform_hardening.js";
@@ -59,11 +59,13 @@ const harness: PlatformHarness = {
       delete from uniora_memberships;
       delete from uniora_roles;
       delete from uniora_permissions;
+      drop trigger if exists uniora_organizations_guard_delete;
       delete from uniora_organizations;
     `);
+    db.exec(ORGANIZATION_GUARD_TRIGGERS);
     db.exec(MIGRATION_0022_PLATFORM);
     db.exec(MIGRATION_0023_PLATFORM_HARDENING);
-    db.exec(AUDIT_APPEND_ONLY_TRIGGERS);
+    db.exec(AUDIT_APPEND_ONLY_TRIGGERS_V2);
     db.exec(AUDIT_CHECKPOINT_TRIGGERS);
   },
   storage: () => createSqliteStorage(db),

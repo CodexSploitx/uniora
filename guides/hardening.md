@@ -45,6 +45,11 @@ for production.
   it runs, and re-take your external anchor (`verifyIntegrity().head`) afterwards: an anchor older than the checkpoint can no longer be
   checked and reads `anchor: "pruned"`. In Postgres the pruning function is `revoked from public`: grant it to the role of the retention
   job only (`grant execute on function uniora.prune_audit_logs(timestamptz, text, text, text) to uniora_retention;`), never to `uniora_app`.
+- Deleting an organization (`deleteOrganization`, [guide](organization-deletion.md)) with `audit: "erase"` removes that organization's entries through
+  `uniora.erase_organization_audit`, which records each entry's position and hash in the append-only `uniora.audit_log_erasures` first, so the chain keeps verifying. The function is
+  `security definer` and `revoked from public`: grant it only to the role that runs deletions
+  (`grant execute on function uniora.erase_organization_audit(text, integer) to uniora_deleter;`), never to `uniora_app` if the app also serves requests.
+  `verifyIntegrity()` reports `erased.unaccounted` above 0 (and `ok: false`) when entries were removed by any other path.
 - A chain alone can't detect that the *newest* entries were deleted. Periodically export the head
   (`verifyIntegrity()` returns it as `head: { position, hash }`) to somewhere the database admin can't
   rewrite (a write-once bucket, another system) and verify it later with

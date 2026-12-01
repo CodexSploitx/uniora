@@ -3,13 +3,17 @@ import { expect, it } from "vitest";
 import { createTrustedTeamStorage } from "@uniora/core";
 import { defineStorageConformance, type StorageHarness } from "@uniora/storage-conformance";
 import { applyMigrations } from "./migrate.js";
-import { AUDIT_APPEND_ONLY_TRIGGERS } from "./migrations/0003_audit_log_integrity.js";
+import { AUDIT_APPEND_ONLY_TRIGGERS_V2, DELETION_RECORD_TRIGGERS, ORGANIZATION_GUARD_TRIGGERS } from "./migrations/0033_organization_deletion.js";
 import { AUDIT_CHECKPOINT_TRIGGERS } from "./migrations/0007_audit_log_retention.js";
 import { createSqliteStorage } from "./storage.js";
 
 const identity = { provider: "supabase", subject: "user-1" };
 
 let db: Database.Database;
+
+/** What `deleteOrganization` records before it removes the row: the only state in which the database lets an organization go. */
+const RAW_DELETION_JOB = `insert or ignore into uniora_organization_deletions (organization_id, requested_by_provider, requested_by_subject, reason, audit_mode, requested_at, removed)
+  values (?, 'test', 'raw', 'raw delete for a test', 'retain', '2026-01-01T00:00:00.000Z', '{}')`;
 
 const harness: StorageHarness = {
   name: "@uniora/sqlite",
@@ -49,10 +53,18 @@ const harness: StorageHarness = {
       delete from uniora_audit_logs;
       delete from uniora_identity_links;
       delete from uniora_identity_profiles;
+      drop trigger if exists uniora_organizations_guard_delete;
+      drop trigger if exists uniora_audit_log_erasures_no_delete;
+      drop trigger if exists uniora_deleted_organizations_no_delete;
+      delete from uniora_audit_log_erasures;
+      delete from uniora_deleted_organizations;
+      delete from uniora_organization_deletions;
       delete from uniora_organizations;
     `);
-    db.exec(AUDIT_APPEND_ONLY_TRIGGERS);
+    db.exec(AUDIT_APPEND_ONLY_TRIGGERS_V2);
     db.exec(AUDIT_CHECKPOINT_TRIGGERS);
+    db.exec(DELETION_RECORD_TRIGGERS);
+    db.exec(ORGANIZATION_GUARD_TRIGGERS);
   },
   storage: () => createSqliteStorage(db),
   probe: {
@@ -84,15 +96,37 @@ const harness: StorageHarness = {
     async tamperAuditAction(id, action) {
       db.exec("drop trigger uniora_audit_logs_no_update");
       db.prepare("update uniora_audit_logs set action = ? where id = ?").run(action, id);
-      db.exec(AUDIT_APPEND_ONLY_TRIGGERS);
+      db.exec(AUDIT_APPEND_ONLY_TRIGGERS_V2);
     },
     async tamperAuditDelete(id) {
       db.exec("drop trigger uniora_audit_logs_no_delete");
       db.prepare("delete from uniora_audit_logs where id = ?").run(id);
-      db.exec(AUDIT_APPEND_ONLY_TRIGGERS);
+      db.exec(AUDIT_APPEND_ONLY_TRIGGERS_V2);
     },
     async countAuditEntries(action) {
       return (db.prepare("select count(*) as count from uniora_audit_logs where action = ?").get(action) as { count: number }).count;
+    },
+  },
+  deletionProbe: {
+    attemptRawOrganizationDelete: async (id) => attempt("delete from uniora_organizations where id = ?", id),
+    attemptRawReactivate: async (id) => attempt("update uniora_organizations set status = 'active' where id = ?", id),
+    attemptAuditForUnknownOrganization: async () =>
+      attempt("insert into uniora_audit_logs (id, organization_id, actor_provider, actor_subject, action) values ('ghost-entry', 'ghost', 'p', 's', 'a.b')"),
+    attemptAuditDelete: async (id) => attempt("delete from uniora_audit_logs where id = ?", id),
+    attemptTombstoneUpdate: async (id) => attempt("update uniora_deleted_organizations set reason = 'tampered' where id = ?", id),
+    async tamperEraseAuditEntry(id) {
+      // All it takes is SQL write access: an erasure record and the delete it permits. The report is what notices.
+      const row = db.prepare("select rowid as position, hash from uniora_audit_logs where id = ?").get(id) as { position: number; hash: string };
+      db.prepare("insert into uniora_audit_log_erasures (seq, hash) values (?, ?)").run(row.position, row.hash);
+      db.prepare("delete from uniora_audit_logs where id = ?").run(id);
+    },
+    async countOrganizationRows(organizationId) {
+      let total = 0;
+      for (const table of ["uniora_memberships", "uniora_roles", "uniora_features", "uniora_invitations", "uniora_teams", "uniora_support_grants", "uniora_policies", "uniora_entitlement_limits", "uniora_organization_deletions"]) {
+        total += (db.prepare(`select count(*) as n from ${table} where organization_id = ?`).get(organizationId) as { n: number }).n;
+      }
+      total += (db.prepare("select count(*) as n from uniora_organizations where id = ?").get(organizationId) as { n: number }).n;
+      return total;
     },
   },
   policyProbe: {
@@ -141,7 +175,11 @@ const harness: StorageHarness = {
         throw error;
       }
     },
-    deleteOrganizationDirectly: async (organizationId) => attempt("delete from uniora_organizations where id = ?", organizationId),
+    deleteOrganizationDirectly: async (organizationId) => {
+      // Only an organization in the middle of a deletion can be removed: mark it, as deleteOrganization does.
+      db.prepare(RAW_DELETION_JOB).run(organizationId);
+      return attempt("delete from uniora_organizations where id = ?", organizationId);
+    },
     async countRows(organizationId) {
       const count = (table: string) => (db.prepare(`select count(*) as n from ${table} where organization_id = ?`).get(organizationId) as { n: number }).n;
       return { policies: count("uniora_policies"), revisions: count("uniora_policy_revisions"), counters: count("uniora_policy_set_revisions") };

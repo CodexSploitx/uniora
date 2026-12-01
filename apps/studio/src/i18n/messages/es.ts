@@ -544,6 +544,8 @@ export const es: Record<keyof typeof en, string> = {
   "activity.memberUnblocked": "Miembro desbloqueado",
   "activity.memberSuspended": "Miembro suspendido",
   "activity.organizationStatusChanged": "Estado de la organización cambiado",
+  "activity.organizationDeletionStarted": "Borrado de la organización iniciado",
+  "activity.organizationDeleted": "Organización borrada",
   "activity.organizationUpdated": "Organización actualizada",
   "activity.ownerRoleAssigned": "Rol de propietario asignado",
   "activity.ownerRoleUnassigned": "Rol de propietario retirado",

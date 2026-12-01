@@ -3,6 +3,7 @@ import { createMemoryApiCredentialStorage, createMemoryStorage, createMemoryWebh
 import type { ApiCredentialStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
 import { defineAccessScenarios } from "./access-suite.js";
 import { defineApiCredentialConformance } from "./api-suite.js";
+import { defineOrganizationDeletionConformance } from "./deletion-suite.js";
 import { defineWebhookConformance } from "./webhook-suite.js";
 
 let storage: UnioraStorage;
@@ -12,6 +13,7 @@ beforeEach(() => {
 
 // The in-memory backend of @uniora/core runs the same scenarios as the databases.
 defineAccessScenarios({ name: "memory", storage: () => storage });
+defineOrganizationDeletionConformance({ storage: () => storage });
 
 // ...and so does the in-memory credential storage.
 let apiStorage: ApiCredentialStorage;

@@ -23,7 +23,10 @@ import { loadDefinitions } from "./feature.js";
 import { jsonList } from "../json.js";
 import { toLikePattern } from "../like.js";
 import { searchCandidates } from "../search.js";
-import { isUniqueViolation, violatedExactly } from "../sqlite-errors.js";
+import { isUniqueViolation, raisedMessage, violatedExactly } from "../sqlite-errors.js";
+
+const isRetiredId = (error: unknown): boolean => raisedMessage(error)?.startsWith("organization_id_retired") === true;
+const isDeleting = (error: unknown): boolean => raisedMessage(error)?.startsWith("organization_deleting") === true;
 
 interface OrganizationRow {
   id: string;
@@ -101,6 +104,9 @@ export function createOrganizationRepository(db: SqliteExecutor): OrganizationRe
         );
         return toOrganization(result.rows[0]!);
       } catch (error) {
+        if (isRetiredId(error)) {
+          throw new OrganizationError(`The id "${input.id}" belonged to a deleted organization and is never reused.`, "organization_id_retired");
+        }
         if (isUniqueViolation(error)) {
           if (violatedExactly(error, ["uniora_organizations.id"])) {
             throw new OrganizationError(`An organization with id "${input.id}" already exists.`);
@@ -165,14 +171,19 @@ export function createOrganizationRepository(db: SqliteExecutor): OrganizationRe
       const reason = sanitizeStatusReason(input.reason);
       assertAuditInput({ actor: input.actor, action: "organization.status_changed" });
       // One statement: the row only changes when the status does, so a repeat never rewrites who/when/why.
-      const changed = await db.query<OrganizationRow>(
-        `update uniora_organizations
-         set status = ?2, status_changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-             status_changed_by_provider = ?3, status_changed_by_subject = ?4, status_reason = ?5, version = version + 1
-         where id = ?1 and status <> ?2
-         returning ${COLUMNS}`,
-        [id, status, input.actor.provider, input.actor.subject, reason ?? null],
-      );
+      const changed = await db
+        .query<OrganizationRow>(
+          `update uniora_organizations
+           set status = ?2, status_changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+               status_changed_by_provider = ?3, status_changed_by_subject = ?4, status_reason = ?5, version = version + 1
+           where id = ?1 and status <> ?2
+           returning ${COLUMNS}`,
+          [id, status, input.actor.provider, input.actor.subject, reason ?? null],
+        )
+        .catch((error: unknown) => {
+          if (isDeleting(error)) throw new OrganizationError("This organization is being deleted and cannot change status.", "organization_deleting");
+          throw error;
+        });
       if (changed.rows[0]) return toOrganization(changed.rows[0]);
       const current = await db.query<OrganizationRow>(`select ${COLUMNS} from uniora_organizations where id = ?1`, [id]);
       return current.rows[0] ? toOrganization(current.rows[0]) : null;
