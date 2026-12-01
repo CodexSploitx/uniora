@@ -217,6 +217,19 @@ export const STEPS: readonly Step[] = [
   // Sign-up that also stores who the owner is (last, so the ids of every earlier example stay as they were)
   step("organizations.create", "Sign-up that also stores who the owner is", { name: "Initech Labs", owner: { subject: "founder-8" }, ownerProfile: { displayName: "Dana Lee", email: "dana@initech.example" } }, 201),
 
+  // Deleting an organization for good (organizations made here only to be deleted; the Idempotency-Key keeps their ids stable)
+  step("organizations.create", "An organization that will be deleted", { name: "Scratch Co", slug: "scratch-co", owner: { subject: "founder-9" } }, 201, { idempotencyKey: "scratch-co", save: "scratch" }),
+  step("organizations.delete", "The slug must be typed back, or nothing is deleted", (c) => ({ organizationId: c.saved("scratch").organization.id, confirmSlug: "scratch", reason: "Customer asked for erasure, ticket 4821", audit: "erase" }), 400),
+  step("organizations.delete", "Delete it for good, erasing its audit trail", (c) => ({ organizationId: c.saved("scratch").organization.id, confirmSlug: "scratch-co", reason: "Customer asked for erasure, ticket 4821", audit: "erase" }), 200, { save: "deleted" }),
+  step("organizations.delete", "Repeating it answers the same tombstone", (c) => ({ organizationId: c.saved("scratch").organization.id, confirmSlug: "scratch-co", reason: "Customer asked for erasure, ticket 4821", audit: "erase" }), 200),
+  step("organizations.deletion", "Read the tombstone", (c) => ({ organizationId: c.saved("scratch").organization.id }), 200),
+  step("organizations.deletion", "An organization that was never deleted", { organizationId: ORG }, 404),
+  step("organizations.deletions", "The deleted organizations, newest first", { limit: 10 }, 200),
+  step("organizations.deletions", "The deletions still in progress (a janitor continues them)", { state: "deleting", limit: 10 }, 200),
+  step("organizations.create", "Another one, for the platform", { name: "Globex Spare", slug: "globex-spare", owner: { subject: "founder-10" } }, 201, { idempotencyKey: "globex-spare", save: "spare" }),
+  step("platformOrganizations.delete", "A change without a second factor is refused", (c) => ({ organizationId: c.saved("spare").organization.id, confirmSlug: "globex-spare", reason: "Trial ended, never converted", audit: "retain" }), 428, operator("root", { amr: ["pwd"] })),
+  step("platformOrganizations.delete", "A platform operator deletes it, keeping its audit trail", (c) => ({ organizationId: c.saved("spare").organization.id, confirmSlug: "globex-spare", reason: "Trial ended, never converted", audit: "retain" }), 200, operator("root")),
+
   // What every call can meet
   step("organizations.list", "A call with no key", {}, 401, { as: "anonymous" }),
 ];

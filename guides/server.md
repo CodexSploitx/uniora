@@ -223,6 +223,36 @@ The organization, its protected Owner role and the founder's membership are crea
 result with `replayed: true`. The client adds a key by itself if you do not pass one and retries are on. Use a client with only
 `organizations:create`, and the list `*` (it cannot be limited to organizations that do not exist yet).
 
+### Deleting an organization for good
+
+When a customer leaves and their data must go, your trusted backend (a job, an admin tool of yours; **not** a request an end user can make) deletes the organization:
+
+```bash
+uniora server clients create --name org-deleter --scopes organizations:delete,organizations:read --orgs '*'
+```
+
+```ts
+const result = await uniora.organizations.delete({
+  organizationId: "org_acme",
+  confirmSlug: "acme-motors",                         // the CURRENT slug, typed back: a wrong one deletes nothing
+  reason: "Customer asked for erasure, ticket 4821",  // required, kept in the tombstone and the audit log
+  audit: "erase",                                     // required, no default: "retain" keeps the audit entries, "erase" removes them without breaking the hash chain
+});
+result.state; // "deleted" (or "deleting": send the SAME request again to continue)
+```
+
+```bash
+curl -X POST "$UNIORA_URL/v1/organizations/org_acme/delete" -H "Authorization: Bearer $UNIORA_API_KEY" -H "Content-Type: application/json" \
+  -d '{"confirmSlug":"acme-motors","reason":"Customer asked for erasure, ticket 4821","audit":"erase"}'
+```
+
+- It needs the `organizations:delete` scope (sensitive; irreversible, so give it to one job and nothing else) on a client with the list `*`, because the call is about an organization that will stop existing.
+- The organization is archived first (everybody is locked out and it can never be reactivated), then emptied in short batches and removed. A request lasts a fraction of the server's request time limit; if the organization is big it answers `state: "deleting"` with `removed` showing the progress, and **repeating the same request** continues where it stopped (it is idempotent: once finished it answers `state: "deleted"` with the same tombstone). Send `If-Match` with the organization's `version` to refuse a stale copy when the deletion starts.
+- What stays: a tombstone (who, when, why, how many rows; never the name or the slug) and the audit trail as `audit` says. Its id is never reused; the slug is free again. Read it with `GET /v1/organizations/:id/deletion`, list tombstones (`state=deleted`, newest first) or deletions in progress (`state=deleting`, for a janitor that repeats their requests) with `GET /v1/organization-deletions`, both needing `organizations:read` on a client with `*`.
+- The actor in the audit log is the API client. If a PERSON must be accountable, delete through the [platform route](#platform-administration) (`POST /v1/platform/organizations/:id/delete`), which needs that operator's own token, a second factor and the permission `platform.organizations.delete`.
+- Errors: `organization_not_found` (404), `organization_confirmation_mismatch` (400), `organization_deletion_invalid` (400), `organization_deletion_conflict` (409, it is already being deleted with the other `audit`), `organization_version_conflict` (412), `organization_deletion_not_found` (404, the read). Behaviour and the choice between `retain` and `erase`: [Deleting an organization](organization-deletion.md).
+- To adopt it: update the packages, run `uniora migrate` (PostgreSQL `0049`, SQLite `0033`), create a client with the scope, and, on PostgreSQL with `erase`, grant `EXECUTE` on `uniora.erase_organization_audit` to the role the server connects as ([Hardening](hardening.md)).
+
 ### Profiles: show a person, not an id
 
 UNIORA only knows `(provider, subject)`. To let Studio and your own screens show a **name, an e-mail and an avatar**, your backend stores them
@@ -442,7 +472,7 @@ createUnioraServer({
 
 `supportGrantablePermissions` has no default (an unlimited support grant is close to full access to every organization for 30 days); with `readOnly` on, platform
 changes are refused too, including revoking a grant or suspending an operator, so for an incident use the CLI or the database. The first administrator is created once, with direct access to the database: `uniora platform init --admin staff:ana-staff`. The routes cover platform roles
-and members, listing organizations, suspending/archiving/reactivating them, and opening or ending support access (the [reference](server-api.md#platform) has
+and members, listing organizations, suspending/archiving/reactivating them, **deleting them for good** (`platform.organizations.delete`, a permission of its own that `manage` does not include), and opening or ending support access (the [reference](server-api.md#platform) has
 every one, with executed examples). Platform audit entries carry the same `via` as everything else (`apiClientId`, `keyId`, `requestId`, `actorMode: "verified"`).
 The client library takes `{ operatorToken }` on these calls.
 

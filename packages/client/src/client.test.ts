@@ -31,7 +31,7 @@ beforeAll(async () => {
   const client = await service.createClient({
     actor: OPERATOR,
     name: "backend",
-    scopes: ["check", "organizations:read", "organizations:create", "profiles:write", "members:write", "actor:assert"],
+    scopes: ["check", "organizations:read", "organizations:create", "organizations:delete", "profiles:write", "members:write", "actor:assert"],
     organizations: "*",
   });
   clientId = client.id;
@@ -63,6 +63,17 @@ describe("createUnioraClient", () => {
     await uniora.profiles.put({ profiles: [{ identity: { subject: "bob" }, email: "bob@example.com", displayName: null }] });
     expect((await uniora.members.get({ organizationId: "org_acme", membershipId: "mem_bob" })).profile).toEqual({ email: "bob@example.com" });
     await expect(uniora.profiles.put({ profiles: [{ identity: { subject: "ana" }, avatarUrl: "javascript:alert(1)" }] })).rejects.toBeInstanceOf(UnioraApiError);
+  });
+
+  it("deletes an organization for good and reads its tombstone", async () => {
+    const { organization } = await uniora.organizations.create({ name: "Hooli", slug: "hooli", owner: { subject: "founder-3" } });
+    await expect(uniora.organizations.delete({ organizationId: organization.id, confirmSlug: "nope", reason: "test", audit: "retain" })).rejects.toMatchObject({ code: "organization_confirmation_mismatch" });
+    const done = await uniora.organizations.delete({ organizationId: organization.id, confirmSlug: "hooli", reason: "Customer left", audit: "erase" });
+    expect(done).toMatchObject({ state: "deleted", organizationId: organization.id, audit: "erase", reason: "Customer left" });
+    expect(await uniora.organizations.deletion({ organizationId: organization.id })).toMatchObject({ state: "deleted" });
+    const listed = await uniora.organizations.deletions({ limit: 5 });
+    expect(listed.items.map((item) => item.organizationId)).toContain(organization.id);
+    await expect(uniora.organizations.get({ organizationId: organization.id })).rejects.toMatchObject({ status: 404 });
   });
 
   it("answers decisions", async () => {

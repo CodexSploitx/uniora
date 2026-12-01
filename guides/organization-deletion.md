@@ -22,6 +22,29 @@ result.deletion; // { id, createdAt, deletedAt, deletedBy, reason, audit, remove
 **It performs no authorization of its own.** Call it from trusted server code: a job of yours, or through the platform scope
 ([Platform administrators](platform.md)). Never expose it to a request an end user can make without your own permission check.
 
+## Ways to use it
+
+| You are | Use | Who is accountable |
+| --- | --- | --- |
+| Embedded in your backend (a job, an admin tool) | `deleteOrganization(storage, input, options)` | the `actor` you pass |
+| Embedded, with staff who hold platform roles | `platformService.deleteOrganization({ actor, ... })`: needs `platform.organizations.delete`, your `stepUp`, and writes `platform.organization_deletion_started` too | that staff member |
+| Express or Next admin app | `platformCommand(service, { command: "deleteOrganization", resolve })` (Express) / `platformCommandRoute(service, { command: "deleteOrganization", ... })` (Next); the refusals come back as 4xx | the signed-in operator |
+| UNIORA as a separate server | `POST /v1/organizations/:id/delete` (scope `organizations:delete`, a trusted backend) or `POST /v1/platform/organizations/:id/delete` (the operator's own token and a second factor); `uniora.organizations.delete(...)` in `@uniora/client` | the API client, or the operator |
+
+```ts
+// Express admin app, behind your own platform authentication
+adminApp.post("/admin/organizations/:organizationId/delete", platformCommand(platform, { command: "deleteOrganization", resolve }));
+// body: { "confirmSlug": "acme", "reason": "Customer asked for erasure", "audit": "retain" }
+```
+
+```ts
+// Over HTTP with @uniora/client (a client with the organizations:delete scope and every organization)
+const result = await uniora.organizations.delete({ organizationId: "org_acme", confirmSlug: "acme", reason: "Customer asked for erasure", audit: "retain" });
+// result.state is "deleted", or "deleting": send the same call again to continue. Read it with uniora.organizations.deletion({ organizationId }).
+```
+
+The server works for a part of its request time limit per call, so a large organization answers `deleting` and the same request continues it; the full story, the errors and how to adopt it are in [The server](server.md#deleting-an-organization-for-good).
+
 ## What is removed and what stays
 
 Removed: the organization row, its members and their roles, invitations, teams and their memberships, roles, policies, features,
@@ -122,6 +145,8 @@ grant execute on function uniora.erase_organization_audit(text, integer) to unio
 ```
 
 ## Errors
+
+Over HTTP they are answered as `400` (`organization_confirmation_mismatch`, `organization_deletion_invalid`), `404` (`organization_not_found`, and `organization_deletion_not_found` for the read), `409` (`organization_deletion_conflict`, `organization_deleting`, `organization_not_archived`) and `412` (`organization_version_conflict`, with `If-Match`).
 
 | Code | When |
 | --- | --- |

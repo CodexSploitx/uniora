@@ -32,7 +32,7 @@ export function toRequest(route: Route, input: Record<string, unknown>): { path:
 
 /** Runs the whole scenario against a real server (SQLite) and records what it answered. */
 export async function runScenario(): Promise<Recorded[]> {
-  const fixture = await startFixture("sqlite", (backend) => platformOptions(backend));
+  const fixture = await startFixture("sqlite", (backend) => platformOptions(backend, { limits: { rateBurst: 1000, ratePerSecond: 1000 } }));
   try {
     const { token } = await fixture.issue({ name: "backend" });
     const results = new Map<string, unknown>();

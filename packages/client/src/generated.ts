@@ -604,6 +604,130 @@ export interface Operations {
       replayed?: boolean;
     };
   };
+  /** Delete an organization for good */
+  "organizations.delete": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The organization's CURRENT slug, typed back. A different one refuses the request and deletes nothing. */
+    confirmSlug: string;
+    /** Why. Required; kept in the tombstone and in the audit log. */
+    reason: string;
+    /** What happens to the organization's audit trail. No default: `retain` keeps its entries exactly as they were, `erase` removes them without breaking the hash chain. */
+    audit: "retain" | "erase";
+  };
+    output: {
+      /** `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. */
+      state: "deleting" | "deleted";
+      organizationId: string;
+      requestedBy: Identity;
+      reason: string;
+      /** What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. */
+      audit: "retain" | "erase";
+      /** When the deletion was requested. Present while `deleting`. */
+      requestedAt?: string;
+      /** When the organization was created. Present once `deleted`. */
+      createdAt?: string;
+      /** When it was deleted. Present once `deleted`. */
+      deletedAt?: string;
+      /** How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. */
+      removed: {
+        /** Memberships removed so far. */
+        members: number;
+        /** Invitations removed so far. */
+        invitations: number;
+        /** Teams removed so far. */
+        teams: number;
+        /** Support grants removed so far. */
+        supportGrants: number;
+        /** Outbox events removed so far (only with `erase`). */
+        outboxEvents: number;
+        /** Audit entries erased so far (only with `erase`). */
+        auditEntries: number;
+      };
+    };
+  };
+  /** Read the deletion of an organization */
+  "organizations.deletion": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+  };
+    output: {
+      /** `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. */
+      state: "deleting" | "deleted";
+      organizationId: string;
+      requestedBy: Identity;
+      reason: string;
+      /** What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. */
+      audit: "retain" | "erase";
+      /** When the deletion was requested. Present while `deleting`. */
+      requestedAt?: string;
+      /** When the organization was created. Present once `deleted`. */
+      createdAt?: string;
+      /** When it was deleted. Present once `deleted`. */
+      deletedAt?: string;
+      /** How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. */
+      removed: {
+        /** Memberships removed so far. */
+        members: number;
+        /** Invitations removed so far. */
+        invitations: number;
+        /** Teams removed so far. */
+        teams: number;
+        /** Support grants removed so far. */
+        supportGrants: number;
+        /** Outbox events removed so far (only with `erase`). */
+        outboxEvents: number;
+        /** Audit entries erased so far (only with `erase`). */
+        auditEntries: number;
+      };
+    };
+  };
+  /** List deleted organizations or deletions in progress */
+  "organizations.deletions": {
+    input: {
+    /** Items per page. At most the server's maximum (100 unless configured). */
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    /** Default `deleted`. */
+    state?: "deleting" | "deleted";
+  };
+    output: {
+      items: ({
+        /** `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. */
+        state: "deleting" | "deleted";
+        organizationId: string;
+        requestedBy: Identity;
+        reason: string;
+        /** What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. */
+        audit: "retain" | "erase";
+        /** When the deletion was requested. Present while `deleting`. */
+        requestedAt?: string;
+        /** When the organization was created. Present once `deleted`. */
+        createdAt?: string;
+        /** When it was deleted. Present once `deleted`. */
+        deletedAt?: string;
+        /** How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. */
+        removed: {
+          /** Memberships removed so far. */
+          members: number;
+          /** Invitations removed so far. */
+          invitations: number;
+          /** Teams removed so far. */
+          teams: number;
+          /** Support grants removed so far. */
+          supportGrants: number;
+          /** Outbox events removed so far (only with `erase`). */
+          outboxEvents: number;
+          /** Audit entries erased so far (only with `erase`). */
+          auditEntries: number;
+        };
+      })[];
+      nextCursor: string | null;
+    };
+  };
   /** What an organization has unlocked */
   "organizations.features": {
     input: {
@@ -841,6 +965,49 @@ export interface Operations {
       };
       /** Send it back as `If-Match` to refuse changes made from a stale copy. */
       version: number;
+    };
+  };
+  /** Delete an organization for good */
+  "platformOrganizations.delete": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The organization's CURRENT slug, typed back. A different one refuses the request and deletes nothing. */
+    confirmSlug: string;
+    /** Why. Required; kept in the tombstone and in the audit log. */
+    reason: string;
+    /** What happens to the organization's audit trail. No default: `retain` keeps its entries exactly as they were, `erase` removes them without breaking the hash chain. */
+    audit: "retain" | "erase";
+  };
+    output: {
+      /** `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. */
+      state: "deleting" | "deleted";
+      organizationId: string;
+      requestedBy: Identity;
+      reason: string;
+      /** What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. */
+      audit: "retain" | "erase";
+      /** When the deletion was requested. Present while `deleting`. */
+      requestedAt?: string;
+      /** When the organization was created. Present once `deleted`. */
+      createdAt?: string;
+      /** When it was deleted. Present once `deleted`. */
+      deletedAt?: string;
+      /** How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. */
+      removed: {
+        /** Memberships removed so far. */
+        members: number;
+        /** Invitations removed so far. */
+        invitations: number;
+        /** Teams removed so far. */
+        teams: number;
+        /** Support grants removed so far. */
+        supportGrants: number;
+        /** Outbox events removed so far (only with `erase`). */
+        outboxEvents: number;
+        /** Audit entries erased so far (only with `erase`). */
+        auditEntries: number;
+      };
     };
   };
   /** List every organization */
@@ -1929,6 +2096,54 @@ export const OPERATIONS = {
     idempotent: true,
     status: 201,
   },
+  "organizations.delete": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/delete",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["confirmSlug","reason","audit"],
+    hasBody: true,
+    scope: "organizations:delete",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "organizations.deletion": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/deletion",
+    pathParams: ["organizationId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "organizations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "organizations.deletions": {
+    method: "GET",
+    path: "/v1/organization-deletions",
+    pathParams: [],
+    query: ["limit","cursor","state"],
+    body: [],
+    hasBody: false,
+    scope: "organizations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
   "organizations.features": {
     method: "GET",
     path: "/v1/organizations/:organizationId/features",
@@ -2096,6 +2311,22 @@ export const OPERATIONS = {
     query: [],
     body: [],
     hasBody: false,
+    scope: "platform:admin",
+    delegated: false,
+    actorToken: false,
+    platform: true,
+    safe: false,
+    ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "platformOrganizations.delete": {
+    method: "POST",
+    path: "/v1/platform/organizations/:organizationId/delete",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["confirmSlug","reason","audit"],
+    hasBody: true,
     scope: "platform:admin",
     delegated: false,
     actorToken: false,

@@ -17,6 +17,8 @@ export const PLATFORM_PERMISSIONS = {
   organizationsRead: "platform.organizations.read",
   /** Suspend, archive and reactivate organizations. */
   organizationsManage: "platform.organizations.manage",
+  /** Delete an organization for good (`deleteOrganization`). Its own key on purpose: `platform.organizations.manage` never covers it, only `platform.organizations.*` or `platform.*` do. */
+  organizationsDelete: "platform.organizations.delete",
   /** Open a temporary, audited support grant for yourself in an organization. */
   supportGrant: "platform.support.grant",
   /** Read the platform audit trail. */

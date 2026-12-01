@@ -51,6 +51,7 @@ if (!(await engine.can({ identity, permission: "platform.billing.refund" }))) re
 const role = await admin.createRole({ actor: identity, key: "support", name: "Support", permissions: ["platform.organizations.read", "platform.support.grant"] });
 await admin.addMember({ actor: identity, identity: { provider: "supabase", subject: "…" }, roleIds: [role.id] });
 await admin.setOrganizationStatus({ actor: identity, organizationId, status: "suspended", reason: "Unpaid invoice" });
+await admin.deleteOrganization({ actor: identity, organizationId, confirmSlug: "acme", reason: "Customer asked for erasure", audit: "retain" }); // needs platform.organizations.delete
 await admin.grantSupportAccess({ actor: identity, organizationId, permissions: ["reports.read"], reason: "Ticket 4821", expiresAt });
 ```
 
@@ -73,8 +74,13 @@ await admin.grantSupportAccess({ actor: identity, organizationId, permissions: [
 | `platform.roles.read` / `platform.roles.manage` | list / create, edit and delete platform roles (within your own permissions) |
 | `platform.members.read` / `platform.members.manage` | list / add, suspend, reactivate, remove members and change their roles (never above your own) |
 | `platform.organizations.read` / `platform.organizations.manage` | list organizations / suspend, archive and reactivate them |
+| `platform.organizations.delete` | delete an organization for good (`deleteOrganization`). Its own key: `platform.organizations.manage` never covers it, only `platform.organizations.*` or `platform.*` do |
 | `platform.support.grant` | open and end support access for yourself |
 | `platform.audit.read` | reserved for your audit viewer |
+
+## Deleting an organization
+
+`deleteOrganization` archives an organization, empties it in batches and removes it, leaving a tombstone and the audit trail you choose (`audit: "retain"` or `"erase"`): see [Deleting an organization](organization-deletion.md). On the platform it is its own permission, `platform.organizations.delete`, so a support role that may suspend or archive customers cannot erase them, and it goes through the same gate as every change (the permission first, then your `stepUp` if you set one). The request is checked before anything is recorded (a wrong `confirmSlug` leaves no entry), then `platform.organization_deletion_started` is written to the platform trail with the actor and the organization's own trail gets `organization.deletion_started` and `organization.deleted`. Pass `budgetMs` to stop after a while with `{ state: "deleting" }` and call again with the same input. Over HTTP: `POST /v1/platform/organizations/:organizationId/delete` ([the reference](server-api.md#platformorganizations-delete)); from Express and Next it is the command `"deleteOrganization"`, and its refusals (`organization_confirmation_mismatch` 400, `organization_not_found` 404, `organization_deletion_conflict` 409, ...) are answered as 4xx by `platformErrorToHttp`.
 
 ## Recommended setup
 

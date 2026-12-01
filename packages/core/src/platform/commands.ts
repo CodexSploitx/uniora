@@ -1,5 +1,7 @@
 import type { Identity } from "../identity/types.js";
+import { ORGANIZATION_DELETION_AUDIT_MODES } from "../organization/deletion.js";
 import { ORGANIZATION_STATUSES } from "../organization/types.js";
+import { OrganizationError } from "../organization/slug.js";
 import { PlatformError } from "./errors.js";
 import type { PlatformService } from "./service.js";
 import { PLATFORM_MEMBER_STATUSES } from "./types.js";
@@ -24,6 +26,7 @@ export const PLATFORM_COMMANDS = [
   "unassignRole",
   "listOrganizations",
   "setOrganizationStatus",
+  "deleteOrganization",
   "grantSupportAccess",
   "revokeSupportAccess",
 ] as const;
@@ -38,7 +41,7 @@ export interface PlatformCommandContext {
   actor: Identity;
 }
 
-type Kind = "string" | "date?" | "string?" | "string|null?" | "number?" | "strings" | "strings?" | "memberStatus?" | "orgStatus?" | "orgStatus" | "date";
+type Kind = "string" | "date?" | "string?" | "string|null?" | "number?" | "strings" | "strings?" | "memberStatus?" | "orgStatus?" | "orgStatus" | "date" | "deletionAudit";
 type Shape = Record<string, Kind>;
 
 const SHAPES: Record<PlatformCommand, Shape> = {
@@ -55,6 +58,7 @@ const SHAPES: Record<PlatformCommand, Shape> = {
   unassignRole: { memberId: "string", roleId: "string", expectedVersion: "number?" },
   listOrganizations: { limit: "number?", query: "string?", status: "orgStatus?", afterCreatedAt: "date?", afterId: "string?" },
   setOrganizationStatus: { organizationId: "string", status: "orgStatus", reason: "string?" },
+  deleteOrganization: { organizationId: "string", confirmSlug: "string", reason: "string", audit: "deletionAudit", expectedVersion: "number?", batchSize: "number?", budgetMs: "number?" },
   grantSupportAccess: { id: "string?", organizationId: "string", permissions: "strings", reason: "string", expiresAt: "date" },
   revokeSupportAccess: { grantId: "string" },
 };
@@ -86,6 +90,9 @@ function check(name: string, kind: Kind, value: unknown): unknown {
       break;
     case "orgStatus":
       if ((ORGANIZATION_STATUSES as readonly unknown[]).includes(value)) return value;
+      break;
+    case "deletionAudit":
+      if ((ORGANIZATION_DELETION_AUDIT_MODES as readonly unknown[]).includes(value)) return value;
       break;
     case "date": {
       const date = typeof value === "string" ? new Date(value) : null;
@@ -175,6 +182,9 @@ export async function runPlatformCommand(service: PlatformService, command: stri
     case "setOrganizationStatus":
       result = await service.setOrganizationStatus({ ...who, ...(input as object) } as A<"setOrganizationStatus">);
       break;
+    case "deleteOrganization":
+      result = await service.deleteOrganization({ ...who, ...(input as object) } as A<"deleteOrganization">);
+      break;
     case "grantSupportAccess":
       result = await service.grantSupportAccess({ ...who, ...(input as object) } as A<"grantSupportAccess">);
       break;
@@ -194,11 +204,26 @@ const CONFLICT = new Set(["platform_role_exists", "platform_member_exists", "pla
 const NOT_FOUND = new Set(["platform_role_not_found", "platform_member_not_found", "platform_grant_not_found", "platform_organization_not_found"]);
 const FORBIDDEN = new Set(["platform_forbidden", "platform_escalation", "platform_self_change", "platform_role_system"]);
 
+const ORGANIZATION_HTTP: Record<string, 400 | 404 | 409> = {
+  organization_not_found: 404,
+  organization_confirmation_mismatch: 400,
+  organization_deletion_invalid: 400,
+  organization_deletion_conflict: 409,
+  organization_version_conflict: 409,
+  organization_deleting: 409,
+  organization_not_archived: 409,
+};
+
 /**
- * Maps a `PlatformError` to the response a route should send, or `null` for anything else (a bug or an outage: let it
+ * Maps a `PlatformError` (or one of the refusals of `deleteOrganization`) to the response a route should send, or `null` for anything else (a bug or an outage: let it
  * propagate). A refusal never says why beyond "forbidden"; `428` asks the client to re-authenticate (step-up).
  */
 export function platformErrorToHttp(error: unknown): PlatformHttpError | null {
+  if (error instanceof OrganizationError) {
+    // What `deleteOrganization` refuses for the caller's own reasons; anything else of the organization domain is a bug or an outage.
+    const mapped = ORGANIZATION_HTTP[error.code ?? ""];
+    return mapped ? { status: mapped, body: { error: error.code!, message: error.message } } : null;
+  }
   if (!(error instanceof PlatformError)) return null;
   const code = error.code;
   if (FORBIDDEN.has(code)) return { status: 403, body: { error: "forbidden", message: "You are not allowed to do that." } };

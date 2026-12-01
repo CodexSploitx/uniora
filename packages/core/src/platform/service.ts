@@ -1,6 +1,10 @@
 import type { Identity } from "../identity/types.js";
 import { sameIdentity } from "../identity/types.js";
 import type { Organization, OrganizationStatus } from "../organization/types.js";
+import { deleteOrganization as deleteOrganizationFully } from "../organization/delete.js";
+import type { DeleteOrganizationInput, DeleteOrganizationOptions, DeleteOrganizationResult } from "../organization/delete.js";
+import { OrganizationError } from "../organization/slug.js";
+import { assertDeletionAudit, sanitizeDeletionReason } from "../organization/deletion.js";
 import type { SearchOrganizationsOptions } from "../organization/repository.js";
 import type { SupportGrant } from "../support-grant/types.js";
 import { createAuditedStorage } from "../storage/audited.js";
@@ -32,6 +36,7 @@ export type PlatformServiceOperation =
   | "member.remove"
   | "member.role"
   | "organization.status"
+  | "organization.delete"
   | "support.grant"
   | "support.revoke";
 
@@ -108,6 +113,13 @@ export interface PlatformService {
   listOrganizations(input: PlatformActor & SearchOrganizationsOptions): Promise<Organization[]>;
   /** Needs `platform.organizations.manage`. Recorded in the organization's own audit trail too. */
   setOrganizationStatus(input: PlatformActor & { organizationId: string; status: OrganizationStatus; reason?: string }): Promise<Organization>;
+  /**
+   * Deletes an organization for good, as the actor (see `deleteOrganization`): archived, emptied in batches and removed, leaving a
+   * tombstone and the audit trail the `audit` choice says. Needs `platform.organizations.delete` (and a step-up, if you configured
+   * one) and the organization storage. Resumable: with `budgetMs` it may answer `{ state: "deleting" }`; call again with the same input.
+   * Recorded in the platform audit log as `platform.organization_deletion_started` and in the organization's own trail by the core.
+   */
+  deleteOrganization(input: PlatformActor & Omit<DeleteOrganizationInput, "actor"> & DeleteOrganizationOptions): Promise<DeleteOrganizationResult>;
   /**
    * Opens a temporary, narrow, audited support grant FOR THE ACTOR in one organization (see support grants). You cannot grant
    * it to anyone else, and it never carries the Owner role. Needs `platform.support.grant`.
@@ -435,6 +447,35 @@ export function createPlatformService(options: PlatformServiceOptions): Platform
       if (!updated) throw new PlatformError(`Organization not found: ${organizationId}`, "platform_organization_not_found");
       await run(actor, true, (ctx) => record(ctx, "platform.organization_status_changed", { type: "organization", id: organizationId }, { status, ...(clean ? { reason: clean } : {}) }));
       return updated;
+    },
+
+    async deleteOrganization({ actor, batchSize, budgetMs, onProgress, ...input }) {
+      await gate(actor, "organization.delete", PLATFORM_PERMISSIONS.organizationsDelete);
+      const storage = requireStorage();
+      await run(actor, false, (ctx) => need(ctx, PLATFORM_PERMISSIONS.organizationsDelete, "delete an organization"));
+      const options: DeleteOrganizationOptions = {
+        ...(batchSize !== undefined ? { batchSize } : {}),
+        ...(budgetMs !== undefined ? { budgetMs } : {}),
+        ...(onProgress !== undefined ? { onProgress } : {}),
+      };
+      // The same checks the core makes, first: a request that is going to be refused leaves no entry behind.
+      const audit = assertDeletionAudit(input.audit);
+      const reason = sanitizeDeletionReason(input.reason);
+      const current = typeof input.organizationId === "string" && input.organizationId !== "" ? await storage.organizations.findById(input.organizationId) : null;
+      if (current) {
+        // Refuse a wrong confirmation BEFORE leaving a trace of a deletion that never started.
+        if (current.slug !== input.confirmSlug) {
+          throw new OrganizationError("The slug you typed does not match this organization, so nothing was deleted.", "organization_confirmation_mismatch");
+        }
+        // Under the platform lock, and asking again: an operator suspended or demoted meanwhile must not start it. Only a NEW deletion leaves this entry.
+        if (!(await storage.organizationDeletions.findInProgress(current.id))) {
+          await run(actor, true, async (ctx) => {
+            await need(ctx, PLATFORM_PERMISSIONS.organizationsDelete, "delete an organization");
+            await record(ctx, "platform.organization_deletion_started", { type: "organization", id: current.id }, { audit, reason });
+          });
+        }
+      }
+      return deleteOrganizationFully(storage, { ...input, actor }, options);
     },
 
     async grantSupportAccess({ actor, organizationId, permissions, reason, expiresAt, id }) {
