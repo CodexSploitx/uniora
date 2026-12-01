@@ -1,4 +1,4 @@
-import { IconArrowRight, IconBuildingSkyscraper } from "@tabler/icons-react";
+import { IconArrowRight, IconBuildingSkyscraper, IconTrash } from "@tabler/icons-react";
 import { capParams } from "@/lib/limits";
 import Link from "next/link";
 import { CreateOrganizationDialog } from "@/components/organizations/create-organization-dialog";
@@ -40,7 +40,14 @@ export default async function OrganizationsPage(props: PageProps<"/organizations
       <PageHeader
         title={t("orgs.title")}
         description={t("orgs.description")}
-        actions={readOnly ? undefined : <CreateOrganizationDialog defaultProvider={defaultProvider} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button variant="outline" size="sm" render={<Link href="/deleted-organizations" />}>
+              <IconTrash /> {t("orgDelete.deletedLink")}
+            </Button>
+            {!readOnly && <CreateOrganizationDialog defaultProvider={defaultProvider} />}
+          </div>
+        }
       />
 
       {total === 0 && !searching ? (

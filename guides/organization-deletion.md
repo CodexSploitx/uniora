@@ -29,6 +29,7 @@ result.deletion; // { id, createdAt, deletedAt, deletedBy, reason, audit, remove
 | Embedded in your backend (a job, an admin tool) | `deleteOrganization(storage, input, options)` | the `actor` you pass |
 | Embedded, with staff who hold platform roles | `platformService.deleteOrganization({ actor, ... })`: needs `platform.organizations.delete`, your `stepUp`, and writes `platform.organization_deletion_started` too | that staff member |
 | Express or Next admin app | `platformCommand(service, { command: "deleteOrganization", resolve })` (Express) / `platformCommandRoute(service, { command: "deleteOrganization", ... })` (Next); the refusals come back as 4xx | the signed-in operator |
+| Studio (the local admin UI) | **Delete organization** in the organization's header, and **Deleted organizations** for the records and any deletion left half way ([Studio](cli-and-studio.md#studio)) | the Studio operator |
 | UNIORA as a separate server | `POST /v1/organizations/:id/delete` (scope `organizations:delete`, a trusted backend) or `POST /v1/platform/organizations/:id/delete` (the operator's own token and a second factor); `uniora.organizations.delete(...)` in `@uniora/client` | the API client, or the operator |
 
 ```ts
