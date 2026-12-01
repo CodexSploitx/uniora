@@ -85,6 +85,21 @@ describe.each(BACKENDS)("platform routes over %s", (backend) => {
     expect(removeRoot.status).toBe(403);
   });
 
+  it("answers 409 platform_role_in_use, with no driver text, when a member still holds the role", async () => {
+    const f = await start(backend);
+    const { token } = await f.issue();
+    const role = await f.call("POST", "/v1/platform/roles", { token, operator: "root", body: { key: "auditors", name: "Auditors", permissions: ["platform.organizations.read"] } });
+    expect(role.status).toBe(201);
+    const member = await f.call("POST", "/v1/platform/members", { token, operator: "root", body: { subject: "ana", roleIds: [role.body.id] } });
+    expect(member.status).toBe(201);
+    const held = await f.call("DELETE", `/v1/platform/roles/${role.body.id}`, { token, operator: "root" });
+    expect(held).toMatchObject({ status: 409, body: { code: "platform_role_in_use" } });
+    expect(held.text).not.toMatch(/member_roles|RESTRICT|constraint|violates|uniora_platform/i);
+    // Once nobody holds it any more, it goes.
+    expect((await f.call("DELETE", `/v1/platform/members/${member.body.id}`, { token, operator: "root" })).status).toBe(200);
+    expect(await f.call("DELETE", `/v1/platform/roles/${role.body.id}`, { token, operator: "root" })).toMatchObject({ status: 200, body: { deleted: true } });
+  });
+
   it("refuses a stale edit with 412 and keeps an ETag on what it returns", async () => {
     const f = await start(backend);
     const { token } = await f.issue();
