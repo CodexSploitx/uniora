@@ -599,3 +599,67 @@ export { createMemoryWebhookStorage } from "./webhook/memory.js";
 export type { MemoryWebhookStorageOptions } from "./webhook/memory.js";
 export { createWebhookService } from "./webhook/service.js";
 export type { CreatedWebhookEndpoint, WebhookService, WebhookServiceOptions } from "./webhook/service.js";
+
+// Integrations: the application's own scopes and events, and the API keys of each organization.
+export { IntegrationError } from "./integration/errors.js";
+export type { IntegrationErrorCode } from "./integration/errors.js";
+export {
+  MAX_INTEGRATION_EVENTS,
+  MAX_INTEGRATION_SCOPES,
+  assertEventType,
+  assertScopeKey,
+  isEventType,
+  isScopeKey,
+} from "./integration/catalog.js";
+export type {
+  EventCatalogRepository,
+  EventDefinition,
+  RegisterEventInput,
+  RegisterScopeInput,
+  ScopeCatalogRepository,
+  ScopeDefinition,
+  SearchEventsOptions,
+  SearchScopesOptions,
+} from "./integration/catalog.js";
+export {
+  ORGANIZATION_KEY_PREFIX_PATTERN,
+  assertOrganizationKeyPrefix,
+  generateOrganizationKey,
+  parseOrganizationKey,
+} from "./integration/key.js";
+export type { GeneratedOrganizationKey, ParsedOrganizationKey } from "./integration/key.js";
+export { isOrganizationKeyActive } from "./integration/types.js";
+export type { OrganizationKey, OrganizationKeyAuthRecord, OrganizationKeyPrincipal, OrganizationKeyRecord } from "./integration/types.js";
+export {
+  DEFAULT_MAX_ACTIVE_ORGANIZATION_KEYS,
+  MAX_ORGANIZATION_KEY_GRACE_SECONDS,
+  MAX_ORGANIZATION_KEY_LIFETIME_MS,
+  MAX_ORGANIZATION_KEYS_CAP,
+} from "./integration/repository.js";
+export type {
+  CreateOrganizationKeyInput,
+  IntegrationStorage,
+  IntegrationTransaction,
+  OrganizationKeyCursor,
+  OrganizationKeyRepository,
+  SearchOrganizationKeysOptions,
+  UpdateOrganizationKeyInput,
+} from "./integration/repository.js";
+export { createMemoryIntegrationStorage } from "./integration/memory.js";
+export type { MemoryIntegrationStorageOptions } from "./integration/memory.js";
+export { ORGANIZATION_KEY_TOUCH_INTERVAL_MS, SCOPE_GRAPH_TTL_MS, createOrganizationKeyAuthenticator, expandScopes } from "./integration/authenticate.js";
+export type { OrganizationKeyAuthenticator, OrganizationKeyAuthenticatorOptions } from "./integration/authenticate.js";
+export { createOrganizationKeyLimiter, effectiveRate } from "./integration/limiter.js";
+export type { OrganizationKeyLimiter, OrganizationKeyLimiterOptions, RateDecision, RateSetting } from "./integration/limiter.js";
+export { INTEGRATION_PERMISSIONS, registerIntegrationPermissions } from "./integration/permissions.js";
+export type { IntegrationPermissionKeys } from "./integration/permissions.js";
+export { createIntegrationService, organizationKeyCursor } from "./integration/service.js";
+export type {
+  CreateOrganizationKeyCommand,
+  CreatedOrganizationKey,
+  IntegrationActor,
+  IntegrationService,
+  IntegrationServiceOptions,
+  RotatedOrganizationKey,
+  UpdateOrganizationKeyCommand,
+} from "./integration/service.js";

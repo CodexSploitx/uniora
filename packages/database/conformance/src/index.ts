@@ -11,3 +11,5 @@ export { defineApiCredentialConformance } from "./api-suite.js";
 export type { ApiHarness } from "./api-suite.js";
 export { defineWebhookConformance } from "./webhook-suite.js";
 export type { WebhookHarness } from "./webhook-suite.js";
+export { defineIntegrationConformance } from "./integration-suite.js";
+export type { IntegrationHarness } from "./integration-suite.js";
