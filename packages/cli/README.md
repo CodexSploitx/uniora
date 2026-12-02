@@ -14,6 +14,7 @@ npx uniora platform init --admin provider:subject   # first Platform Administrat
 npx uniora server clients create --name backend --scopes check --orgs '*'   # API clients and keys of the server (guides/server.md)
 npx uniora server start   # run the API server (tokens, platform, webhooks: the `server` section of uniora.config.mjs)
 npx uniora webhooks create --url https://hooks.example.com/uniora --events 'membership.*'   # signed webhooks (guides/server.md)
+npx uniora integrations sync integrations.json   # declare the scopes and events of your application (API keys and webhooks of your customers' organizations: guides/integrations.md)
 npx uniora doctor    # Node, .gitignore, config, database, migrations, owners, RLS bypass, audit chain, SMTP, Studio
 npx uniora studio    # local admin UI (--read-only, --port N, --no-open)
 ```

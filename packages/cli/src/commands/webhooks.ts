@@ -6,6 +6,8 @@ import { UsageError, type OptionSpec, type ParsedFlags } from "../cli/args.js";
 import { JSON_SPEC, type CommonOptions } from "../cli/common.js";
 import { emit, failReport, type CheckResult, type Report } from "../cli/output.js";
 import { loadConfig } from "../config/loader.js";
+import type { UnioraServerConfig } from "../config/types.js";
+import { organizationWebhooks } from "./server.js";
 import { openDriver } from "../database/open.js";
 import type { DatabaseDriver } from "../database/types.js";
 
@@ -226,7 +228,7 @@ export async function runWebhooks(args: readonly string[], cwd: string = process
 
   if (act === "run" && pending === 0) {
     try {
-      await runWorker(driver, config.server?.webhooks, options);
+      await runWorker(driver, config.server?.webhooks, options, config.server?.integrations);
     } catch (error) {
       emit(failReport(command, "Webhooks", error), json);
     } finally {
@@ -381,13 +383,16 @@ async function perform(service: WebhookService, driver: DatabaseDriver, command:
   }
 }
 
-async function runWorker(driver: DatabaseDriver, section: { urlPolicy?: { allowInsecureHttp?: boolean; allowPrivateNetworks?: boolean }; concurrency?: number; timeoutMs?: number; maxAttempts?: number; disableAfterFailures?: number; disableAfterMinutes?: number; pollIntervalMs?: number; retainDeliveredDays?: number } | undefined, options: WebhooksOptions): Promise<void> {
+async function runWorker(driver: DatabaseDriver, section: { urlPolicy?: { allowInsecureHttp?: boolean; allowPrivateNetworks?: boolean }; concurrency?: number; timeoutMs?: number; maxAttempts?: number; disableAfterFailures?: number; disableAfterMinutes?: number; pollIntervalMs?: number; retainDeliveredDays?: number; userAgent?: string } | undefined, options: WebhooksOptions, integrations?: UnioraServerConfig["integrations"]): Promise<void> {
   const json = options.json === true;
   const dispatcher = createWebhookDispatcher({
     webhooks: driver.webhookStorage(),
     outbox: driver.storage().outbox,
     logger: createJsonLogger({ write: (line) => process.stderr.write(`${line}\n`) }),
     ...(section?.urlPolicy ? { urlPolicy: section.urlPolicy } : {}),
+    // Los endpoints de organizaciones: el mismo catálogo y la misma política de URL que usan las rutas del servidor.
+    ...(integrations ? { integrations: organizationWebhooks(driver, integrations) } : {}),
+    ...(section?.userAgent !== undefined ? { userAgent: section.userAgent } : {}),
     ...(section?.concurrency !== undefined ? { concurrency: section.concurrency } : {}),
     ...(section?.timeoutMs !== undefined ? { timeoutMs: section.timeoutMs } : {}),
     ...(section?.maxAttempts !== undefined ? { maxAttempts: section.maxAttempts } : {}),

@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { userInfo } from "node:os";
 import { API_SCOPE_LIST, ApiCredentialError, createApiCredentialService, isApiKeyActive, normalizeApiClientName } from "@uniora/core";
-import type { ApiClient, ApiCredentialService, ApiKey, ApiScope } from "@uniora/core";
+import type { ApiClient, ApiCredentialService, ApiKey, ApiScope, IntegrationStorage, WebhookUrlPolicy } from "@uniora/core";
 import { createUnioraServer } from "@uniora/server";
-import type { RunningServer } from "@uniora/server";
+import type { IntegrationsConfig, RunningServer } from "@uniora/server";
 import { UsageError, type OptionSpec, type ParsedFlags } from "../cli/args.js";
 import { JSON_SPEC, type CommonOptions } from "../cli/common.js";
 import { emit, failReport, type CheckResult, type Report } from "../cli/output.js";
 import { loadConfig } from "../config/loader.js";
+import type { UnioraServerConfig } from "../config/types.js";
 import { openDriver } from "../database/open.js";
 import type { DatabaseDriver } from "../database/types.js";
 
@@ -400,7 +401,8 @@ export async function runServerStart(cwd: string, options: ServerOptions): Promi
       ...(section.sharedRateLimit !== undefined ? { sharedRateLimit: section.sharedRateLimit } : {}),
       ...(section.invitations ? { invitations: section.invitations } : {}),
       ...(section.platform ? { platform: { ...section.platform, storage: driver.platformStorage() } } : {}),
-      ...(section.webhooks ? { webhooks: { ...section.webhooks, storage: driver.webhookStorage() } } : {}),
+      ...(section.webhooks ? { webhooks: { ...section.webhooks, storage: driver.webhookStorage(), ...(section.integrations ? { integrations: organizationWebhooks(driver, section.integrations) } : {}) } } : {}),
+      ...(section.integrations ? { integrations: integrationsOptions(driver, section.integrations) } : {}),
       readOnly: options.readOnly === true || section.readOnly === true,
     });
     enabled = [
@@ -408,6 +410,7 @@ export async function runServerStart(cwd: string, options: ServerOptions): Promi
       ...(section.machineTokens ? [`tokens de máquina (${section.machineTokens.length} proveedor(es))`] : []),
       ...(section.platform ? ["plataforma"] : []),
       ...(section.webhooks ? [section.webhooks.run === false ? "webhooks (el worker corre aparte)" : "webhooks"] : []),
+      ...(section.integrations ? [section.webhooks ? "integraciones (claves y webhooks de organizaciones)" : "integraciones (claves de organizaciones)"] : []),
       ...(section.sharedRateLimit ? ["límite de tasa compartido"] : []),
     ];
     running = await server.listen({
@@ -442,4 +445,15 @@ export async function runServerStart(cwd: string, options: ServerOptions): Promi
   });
   await running.close();
   await driver.close();
+}
+
+/** Lo que `createUnioraServer({ integrations })` toma del archivo: todo menos lo que solo la CLI sabe (el almacenamiento) y la política de URL de webhooks. */
+export function integrationsOptions(driver: DatabaseDriver, section: NonNullable<UnioraServerConfig["integrations"]>): IntegrationsConfig {
+  const { webhookUrlPolicy: _policy, ...rest } = section;
+  return { ...rest, storage: driver.integrationStorage() };
+}
+
+/** El catálogo y la política de URL que el despachador y las rutas de endpoints de organizaciones comparten. */
+export function organizationWebhooks(driver: DatabaseDriver, section: NonNullable<UnioraServerConfig["integrations"]>): { catalog: IntegrationStorage["events"]; urlPolicy?: WebhookUrlPolicy } {
+  return { catalog: driver.integrationStorage().events, ...(section.webhookUrlPolicy ? { urlPolicy: section.webhookUrlPolicy } : {}) };
 }

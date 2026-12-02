@@ -2,9 +2,9 @@ import "server-only";
 import { existsSync } from "node:fs";
 import { Pool } from "pg";
 import type { Database as SqliteDatabase } from "better-sqlite3";
-import type { ApiCredentialStorage, PlatformStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
-import { createPostgresApiCredentialStorage, createPostgresPlatformStorage, createPostgresStorage, createPostgresWebhookStorage } from "@uniora/postgres";
-import { createSqliteApiCredentialStorage, createSqlitePlatformStorage, createSqliteStorage, createSqliteWebhookStorage, hasUnioraSchema, openSqliteDatabase, sqlitePathFromUrl } from "@uniora/sqlite";
+import type { ApiCredentialStorage, IntegrationStorage, PlatformStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
+import { createPostgresApiCredentialStorage, createPostgresIntegrationStorage, createPostgresPlatformStorage, createPostgresStorage, createPostgresWebhookStorage } from "@uniora/postgres";
+import { createSqliteApiCredentialStorage, createSqliteIntegrationStorage, createSqlitePlatformStorage, createSqliteStorage, createSqliteWebhookStorage, hasUnioraSchema, openSqliteDatabase, sqlitePathFromUrl } from "@uniora/sqlite";
 import { getStudioEnv } from "@/lib/env";
 
 const globalForStudio = globalThis as unknown as {
@@ -14,6 +14,7 @@ const globalForStudio = globalThis as unknown as {
   __unioraStudioPlatform?: PlatformStorage;
   __unioraStudioApiCredentials?: ApiCredentialStorage;
   __unioraStudioWebhooks?: WebhookStorage;
+  __unioraStudioIntegrations?: IntegrationStorage;
 };
 
 function getPool(): Pool {
@@ -72,6 +73,14 @@ export function getWebhookStorage(): WebhookStorage {
     globalForStudio.__unioraStudioWebhooks = getStudioEnv().databaseProvider === "sqlite" ? createSqliteWebhookStorage(getSqlite()) : createPostgresWebhookStorage(getPool());
   }
   return globalForStudio.__unioraStudioWebhooks;
+}
+
+/** The catalog of the application and the API keys of its organizations: own tables (the key digests live there). Studio only reads them. */
+export function getIntegrationStorage(): IntegrationStorage {
+  if (!globalForStudio.__unioraStudioIntegrations) {
+    globalForStudio.__unioraStudioIntegrations = getStudioEnv().databaseProvider === "sqlite" ? createSqliteIntegrationStorage(getSqlite()) : createPostgresIntegrationStorage(getPool());
+  }
+  return globalForStudio.__unioraStudioIntegrations;
 }
 
 /**

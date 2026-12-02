@@ -1,4 +1,5 @@
-import type { ActorTokenProvider, InvitationConfig, MachineTokenProvider, PlatformConfig, ServerLimits, WebhooksConfig } from "@uniora/server";
+import type { WebhookUrlPolicy } from "@uniora/core";
+import type { ActorTokenProvider, IntegrationsConfig, InvitationConfig, MachineTokenProvider, PlatformConfig, ServerLimits, WebhooksConfig } from "@uniora/server";
 
 /**
  * Configuración explícita de UNIORA (docs/PROYECT.md §20). El proyecto
@@ -42,6 +43,14 @@ export interface UnioraServerConfig {
   readonly platform?: Omit<PlatformConfig, "storage">;
   /** Webhooks: el almacenamiento y la salida (outbox) los pone la CLI. */
   readonly webhooks?: Omit<WebhooksConfig, "storage" | "outbox" | "integrations">;
+  /**
+   * Claves de API y webhooks de las organizaciones de TU aplicación (`guides/integrations.md`): el almacenamiento y el catálogo los pone la
+   * CLI (`uniora integrations sync` declara los scopes y eventos). Los endpoints de webhook de organizaciones necesitan además `webhooks`.
+   */
+  readonly integrations?: Omit<IntegrationsConfig, "storage"> & {
+    /** A qué URLs pueden apuntar los endpoints de tus clientes. Por defecto solo https y hosts públicos; solo para desarrollo. */
+    readonly webhookUrlPolicy?: WebhookUrlPolicy;
+  };
 }
 
 export interface UnioraConfig {
