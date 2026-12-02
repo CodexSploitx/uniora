@@ -385,6 +385,7 @@ export const es: Record<keyof typeof en, string> = {
   "invitations.mail.failed": "E-mail fallido",
   "invitations.mail.pending": "Sin enviar",
   "invitations.resend": "Enviar de nuevo",
+  "invitations.resendNew": "Enviar una invitación nueva a la misma dirección con los mismos roles",
   "invitations.resendAria": "Enviar de nuevo la invitación a {email}",
   "invitations.created": "Invitación creada",
   "invitations.resent": "Invitación emitida de nuevo",

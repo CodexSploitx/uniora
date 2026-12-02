@@ -8,6 +8,7 @@ import {
   createInvitationService,
   createOrganizationWithOwner,
   createTrustedAccessStorage,
+  hashInvitationToken,
   isGuardedStorage,
   leaveOrganization,
   transferOwnership,
@@ -509,6 +510,40 @@ export function defineAccessScenarios(harness: AccessHarness): void {
         expect((await invitations.revoke(ref(mgr, first.invitation.id))).status).toBe("revoked");
         expect((await guarded.invitations.findById(withMoney.invitation.id))?.status).toBe("pending");
         expect((await invitations.revoke(ref(owner, withMoney.invitation.id))).status).toBe("revoked");
+      });
+
+      it("sends a revoked or expired invitation again as a new one, under the same rules as inviting", async () => {
+        const { guarded } = await world();
+        const invitations = invitationService(guarded);
+        const ref = (actor: Identity, id: string) => ({ organizationId: "org-1", invitationId: id, actor });
+        const mine = await invite(invitations, mgr, "new@example.com", ["role-viewer", "role-writer"]);
+        const money = await invite(invitations, owner, "money@example.com", ["role-billing"]);
+        await invitations.revoke(ref(owner, mine.invitation.id));
+        await invitations.revoke(ref(owner, money.invitation.id));
+
+        // Same gate as `invite`: nobody without members.invite, and nobody above their own roles.
+        expect(await codeOf(invitations.resend(ref(ana, mine.invitation.id)))).toBe("access_forbidden");
+        expect(await codeOf(invitations.resend(ref(mgr, money.invitation.id)))).toBe("access_escalation");
+        expect(await guarded.invitations.count("org-1", { status: "pending" })).toBe(0);
+
+        const again = await invitations.resend(ref(mgr, mine.invitation.id));
+        expect(again.invitation.id).not.toBe(mine.invitation.id);
+        expect(again.invitation).toMatchObject({ status: "pending", email: "new@example.com", invitedBy: mgr });
+        expect([...again.invitation.roleIds].sort()).toEqual(["role-viewer", "role-writer"]);
+        // The database keeps the revoked one revoked and refuses a second pending invitation for the address.
+        expect((await guarded.invitations.findById(mine.invitation.id))?.status).toBe("revoked");
+        expect(await codeOf(invitations.resend(ref(mgr, mine.invitation.id)))).toBe("invitation_duplicate_pending");
+        expect(await guarded.invitations.count("org-1", { status: "pending" })).toBe(1);
+        expect(await guarded.invitations.findByTokenHash(await hashInvitationToken(tokenOf(mine)))).toMatchObject({ id: mine.invitation.id, status: "revoked" });
+
+        // The old link is dead, the new one gives the roles.
+        expect(await codeOf(invitations.accept({ token: tokenOf(mine), identity: newcomer, verifiedEmail: "new@example.com" }))).toBe("invitation_revoked");
+        const accepted = await invitations.accept({ token: tokenOf(again), identity: newcomer, verifiedEmail: "new@example.com" });
+        expect([...accepted.membership.roleIds].sort()).toEqual(["role-viewer", "role-writer"]);
+        expect(await codeOf(invitations.resend(ref(owner, again.invitation.id)))).toBe("invitation_already_accepted");
+
+        // The Owner can send the billing invitation again.
+        expect(await codeOf(invitations.resend(ref(owner, money.invitation.id)))).toBe("ok");
       });
     });
   });

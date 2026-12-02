@@ -596,6 +596,20 @@ createUnioraServer({ …, invitations: { acceptUrl: (token) => `https://app.exam
 `preview` and `accept` are application calls and need a client that may reach every organization, because the token names the
 organization, not the caller.
 
+**Sending one again.** `uniora.invitations.resend({ organizationId, invitationId }, { actor })` (`POST /v1/organizations/:organizationId/invitations/:invitationId/resend`,
+scope `invitations:write`, delegated like `create`) covers "the e-mail never arrived", "it expired" and "I revoked it by mistake":
+
+```ts
+const again = await uniora.invitations.resend({ organizationId: "org_acme", invitationId: "inv_1" }, { actor: { subject: "mgr" } });
+again.invitation.id; // the same id if "inv_1" was still pending; a NEW id if it was revoked or expired
+```
+
+A **pending** invitation keeps its id and gets a new link and expiry (the old link stops working; a quick repeat answers `429 invitation_cooldown`).
+A **revoked or expired** one is left untouched and a **new** invitation is created for the same address, roles and teams with the caller as the inviter,
+so use the id in the answer from then on; it goes through every check of `create` (permission and reach over the roles, hourly limits, `409 invitation_already_member`,
+`409 invitation_duplicate_pending`, roles and teams that still exist: `400 invitation_bad_request`). An **accepted** invitation answers `409 invitation_already_accepted`.
+The old link never works again in any case. No migration and nothing to configure: update `@uniora/server` and its client. See [Sending an invitation again](invitations.md#sending-an-invitation-again).
+
 ### Errors, retries and idempotency
 
 Errors are `application/problem+json` with a stable `code` and **never** an internal message ([the list](server-api.md#errors)). Branch on

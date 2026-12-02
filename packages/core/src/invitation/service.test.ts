@@ -272,6 +272,136 @@ describe("resend and revoke", () => {
   });
 });
 
+describe("resend of a revoked or expired invitation", () => {
+  const invitedAna = async (overrides: Partial<InvitationServiceOptions> = {}) => {
+    const ctx = await setup(overrides);
+    const first = await ctx.service.invite({ organizationId: "org-1", email: "ana@example.com", roleIds: ["role-editor", "role-viewer"], invitedBy: owner });
+    return { ...ctx, first };
+  };
+
+  it("sends a revoked invitation again as a NEW invitation with the same address and roles, and the old link stays dead", async () => {
+    const { service, storage, sent, first } = await invitedAna();
+    await service.revoke({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+
+    const again = await service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    expect(again.invitation.id).not.toBe(first.invitation.id);
+    expect(again.invitation).toMatchObject({ status: "pending", email: "ana@example.com", invitedBy: owner });
+    expect([...again.invitation.roleIds].sort()).toEqual(["role-editor", "role-viewer"]);
+    expect(again.acceptUrl).not.toBe(first.acceptUrl);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.to).toBe("ana@example.com");
+
+    // The revoked one is untouched and its link never works, the new one does.
+    expect((await storage.invitations.findById(first.invitation.id))?.status).toBe("revoked");
+    expect(await service.preview(tokenOf(first.acceptUrl))).toBeNull();
+    await expect(service.accept({ token: tokenOf(first.acceptUrl), identity: invitee, verifiedEmail: "ana@example.com" })).rejects.toMatchObject({ reason: "revoked" });
+    const accepted = await service.accept({ token: tokenOf(again.acceptUrl), identity: invitee, verifiedEmail: "ana@example.com" });
+    expect([...accepted.membership.roleIds].sort()).toEqual(["role-editor", "role-viewer"]);
+  });
+
+  it("sends an expired invitation again, whether or not it was marked expired", async () => {
+    const { service, storage, clock, first } = await invitedAna();
+    clock.time += 8 * 24 * 3600 * 1000;
+    // Still `pending` in the database (nobody marked it): the same invitation gets a new link.
+    const sameRecord = await service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    expect(sameRecord.invitation.id).toBe(first.invitation.id);
+
+    clock.time += 8 * 24 * 3600 * 1000;
+    // Marked `expired` (what a fresh `invite` for the address does): a new invitation.
+    await storage.invitations.expireStale("org-1", "ana@example.com", new Date(clock.time));
+    expect((await storage.invitations.findById(first.invitation.id))?.status).toBe("expired");
+    const again = await service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    expect(again.invitation.id).not.toBe(first.invitation.id);
+    expect(again.invitation.status).toBe("pending");
+    expect(again.invitation.expiresAt.getTime()).toBeGreaterThan(clock.time);
+  });
+
+  it("honours ttlMs and locale and does not need the cooldown of the revoked invitation", async () => {
+    const { service, sent, clock, first } = await invitedAna();
+    await service.revoke({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    const again = await service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner }, { ttlMs: 2 * 3600_000, locale: "es" });
+    expect(again.invitation.expiresAt.getTime()).toBe(clock.time + 2 * 3600_000);
+    expect(sent[1]!.locale).toBe("es");
+  });
+
+  it("is audited as created plus resent, naming the invitation it replaces, and never holds the token", async () => {
+    const { service, storage, first } = await invitedAna();
+    await service.revoke({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    const again = await service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    const log = await storage.auditLogs.listByOrganization("org-1");
+    const resent = log.find((entry) => entry.action === "invitation.resent" && entry.target?.id === again.invitation.id);
+    expect(resent?.metadata).toMatchObject({ replaces: first.invitation.id, previousStatus: "revoked" });
+    expect(log.filter((entry) => entry.action === "invitation.created")).toHaveLength(2);
+    expect(JSON.stringify(log)).not.toContain(tokenOf(again.acceptUrl));
+  });
+
+  it("refuses an accepted invitation with a clear reason", async () => {
+    const { service, clock, first } = await invitedAna();
+    await service.accept({ token: tokenOf(first.acceptUrl), identity: invitee, verifiedEmail: "ana@example.com" });
+    clock.time += 120_000;
+    await expect(service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner })).rejects.toMatchObject({ reason: "already_accepted", code: "invitation_already_accepted" });
+  });
+
+  it("applies the rules of invite: one pending invitation per address, rate limits, members, roles that still exist", async () => {
+    const { service, first } = await invitedAna({ rateLimits: { perEmailPerHour: 3 } });
+    await service.revoke({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+
+    // Another pending invitation for the same address: a duplicate, not a second link.
+    const other = await service.invite({ organizationId: "org-1", email: "ana@example.com", roleIds: ["role-viewer"], invitedBy: owner });
+    await expect(service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner })).rejects.toMatchObject({ reason: "duplicate_pending" });
+    await service.revoke({ organizationId: "org-1", invitationId: other.invitation.id, actor: owner });
+
+    // The hourly limit per address counts it like any other new invitation (two so far, a third fits, a fourth does not).
+    const third = await service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    await service.revoke({ organizationId: "org-1", invitationId: third.invitation.id, actor: owner });
+    await expect(service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner })).rejects.toMatchObject({ reason: "rate_limited" });
+
+    // A role that no longer exists is a typed refusal, nothing is sent.
+    const gone = await setup();
+    const withRole = await gone.service.invite({ organizationId: "org-1", email: "bo@example.com", roleIds: ["role-editor"], invitedBy: owner });
+    await gone.service.revoke({ organizationId: "org-1", invitationId: withRole.invitation.id, actor: owner });
+    await gone.storage.roles.delete("role-editor");
+    await expect(gone.service.resend({ organizationId: "org-1", invitationId: withRole.invitation.id, actor: owner })).rejects.toMatchObject({ reason: "bad_request" });
+    expect(gone.sent).toHaveLength(1);
+  });
+
+  it("refuses an address that became a member in the meantime", async () => {
+    const identities = new Map<string, { provider: string; subject: string }[]>();
+    const { service, storage, first } = await invitedAna({ findIdentitiesByEmail: async (email) => identities.get(email) ?? [] });
+    await service.revoke({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    identities.set("ana@example.com", [invitee]);
+    await storage.memberships.create({ id: "m-ana", organizationId: "org-1", identity: invitee, roleIds: ["role-viewer"] });
+    await expect(service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner })).rejects.toMatchObject({ reason: "already_member" });
+  });
+
+  it("a concurrent double resend creates exactly one invitation", async () => {
+    const { service, storage, first } = await invitedAna();
+    await service.revoke({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    const results = await Promise.allSettled([
+      service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner }),
+      service.resend({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner }),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(await storage.invitations.count("org-1", { status: "pending" })).toBe(1);
+  });
+
+  it("treats another organization's revoked invitation like a missing one", async () => {
+    const { service, storage, first } = await invitedAna();
+    await service.revoke({ organizationId: "org-1", invitationId: first.invitation.id, actor: owner });
+    await createOrganizationWithOwner(storage, {
+      organizationId: "org-2",
+      organizationName: "Other Corp",
+      ownerRoleId: "role-owner-2",
+      membershipId: "m-owner-2",
+      ownerIdentity: { provider: "supabase", subject: "owner-2" },
+    });
+    await expect(
+      service.resend({ organizationId: "org-2", invitationId: first.invitation.id, actor: { provider: "supabase", subject: "owner-2" } }),
+    ).rejects.toMatchObject({ reason: "invalid" });
+    expect(await storage.invitations.count("org-2")).toBe(0);
+  });
+});
+
 describe("accept", () => {
   async function invited(overrides: Partial<InvitationServiceOptions> = {}) {
     const ctx = await setup(overrides);

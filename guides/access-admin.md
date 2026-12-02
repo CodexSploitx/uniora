@@ -103,7 +103,7 @@ allowUnguardedStorage }`; `access: false` keeps the old "the host authorizes" be
 trusted storage). With it on:
 
 - `invite` needs `members.invite` and every permission of every role offered; the same gate protects the replay of an idempotent request.
-- `resend` and `revoke` need `members.invite` and reach over the invitation's roles. Refusals are `AccessError`s; `invitationErrorToHttp` answers `403`.
+- `resend` and `revoke` need `members.invite` and reach over the invitation's roles. Refusals are `AccessError`s; `invitationErrorToHttp` answers `403`. Sending a revoked or expired invitation again creates a new one, so it is held to the same rules as `invite`, with the person who resends as the inviter ([details](invitations.md#sending-an-invitation-again)).
 - **`accept` asks again, at the moment of acceptance, what the inviter can give now.** It gives only the roles they still could (the
   inviter lost the permission, left the organization, or the role grew past them) and reports the rest in `rolesSkipped`; if nothing is left it fails
   with the usual generic `invitation_roles_unavailable` and the invitation stays pending. Nothing is given to the inviter themselves (a

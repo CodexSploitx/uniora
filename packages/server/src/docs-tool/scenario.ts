@@ -188,6 +188,7 @@ export const STEPS: readonly Step[] = [
   step("invitations.create", "Another invitation", { organizationId: ORG, email: "second@example.com", roleIds: ["role_viewer"] }, 201, as("mgr")),
   step("invitations.resend", "Send it again with a new link", (c) => ({ organizationId: ORG, invitationId: c.last("invitations.create").invitation.id }), 200, as("mgr")),
   step("invitations.revoke", "Revoke it", (c) => ({ organizationId: ORG, invitationId: c.last("invitations.create").invitation.id }), 200, as("mgr")),
+  step("invitations.resend", "Send the revoked one again: a new invitation, with a different id", (c) => ({ organizationId: ORG, invitationId: c.last("invitations.create").invitation.id }), 200, as("mgr")),
 
   step("members.remove", "Remove a member from the organization", (c) => ({ organizationId: ORG, membershipId: c.last("invitations.accept").membershipId }), 200, as("mgr")),
 

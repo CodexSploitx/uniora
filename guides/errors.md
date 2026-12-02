@@ -101,7 +101,8 @@ The code is `invitation_` plus the reason (`InvitationError.reason`):
 | --- | --- | --- |
 | `invitation_invalid` | 400 `invalid_invitation` | Unknown token, or one replaced by a resend. |
 | `invitation_expired`, `invitation_revoked`, `invitation_already_accepted`, `invitation_email_mismatch`, `invitation_roles_unavailable` | 400 `invalid_invitation` | Deliberately indistinguishable to the caller. Log the real code on the server. |
-| `invitation_duplicate_pending` | 409 `duplicate_pending` | That address already has a pending invitation here. |
+| `invitation_already_accepted` from `resend` | 409 `already_accepted` (Express and Next commands, the HTTP server: `409 invitation_already_accepted`) | An administrator tried to send an invitation again that the person already accepted: they are a member, there is nothing to send. (On `accept` the same code stays the generic 400 above.) |
+| `invitation_duplicate_pending` | 409 `duplicate_pending` | That address already has a pending invitation here (also when you `resend` a revoked or expired one and a newer one is pending). |
 | `invitation_idempotency_conflict` | 409 `idempotency_conflict` | `invite` was given an `idempotencyKey` that an earlier invitation of this organization already used for a different request. |
 | `invitation_already_member` | 409 `already_member` | `invite()` found that the address already belongs to a member (only when the service has `findIdentitiesByEmail`). |
 | `invitation_rate_limited`, `invitation_cooldown` | 429 `rate_limited` | Too many invitations, or a resend too soon. |

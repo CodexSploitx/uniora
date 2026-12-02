@@ -218,6 +218,14 @@ export interface InvitationService {
   /**
    * Issues a NEW link (the old one stops working), extends the expiry and sends again. An
    * invitation that doesn't belong to `ref.organizationId` is reported exactly like a missing one.
+   *
+   * - **Pending**: the same invitation gets a new token and expiry (the cooldown applies).
+   * - **Revoked or expired**: the old invitation is left untouched (its link never works again) and a NEW invitation is
+   *   created for the same address, roles and teams, with `ref.actor` as the inviter. It goes through every check of
+   *   `invite` (permission and reach over the roles, rate limits, `already_member`, `duplicate_pending`, roles and teams
+   *   that still exist), so the result's `invitation.id` is a different one. Audited as `invitation.created` plus
+   *   `invitation.resent` (with `replaces`).
+   * - **Accepted**: `invitation_already_accepted`; the person is already a member.
    */
   resend(ref: InvitationRef, options?: { locale?: string; ttlMs?: number }): Promise<InviteResult>;
   revoke(ref: InvitationRef): Promise<Invitation>;
@@ -503,111 +511,137 @@ export function createInvitationService(options: InvitationServiceOptions): Invi
     return found && found.organizationId === ref.organizationId ? found : null;
   }
 
-  return {
-    invite: (async (input: InviteInput): Promise<InviteResult | InviteReplayResult> => {
-      const email = normalizeInvitationEmail(input.email);
-      const lifetime = lifetimeOf(input.ttlMs);
-      // Who may invite is answered before anything about roles or teams, or the refusal would tell a stranger which role and team ids exist.
-      if (accessEnabled && !(await createAuthorizationEngine(storage, options.engine).can({ identity: input.invitedBy, organizationId: input.organizationId, permission: accessKeys.membersInvite }))) {
-        throw new AccessError("You are not allowed to manage invitations.", "access_forbidden");
-      }
-      const roles = await assertInvitableRoles(input.organizationId, input.roleIds);
-      if (!(await storage.organizations.findById(input.organizationId))) {
-        throw new InvitationError("The organization does not exist.", "bad_request");
-      }
-      const teamIds = await assertOfferableTeams(input.organizationId, input.invitedBy, input.teamIds);
+  /**
+   * Creates and delivers a new invitation: everything `invite` does. `replaces` is set only by `resend` on a revoked or expired
+   * invitation, which is answered with a new invitation for the same address, roles and teams; it is recorded in the audit log.
+   */
+  async function issue(input: InviteInput, replaces?: Invitation): Promise<InviteResult | InviteReplayResult> {
+    const email = normalizeInvitationEmail(input.email);
+    const lifetime = lifetimeOf(input.ttlMs);
+    // Who may invite is answered before anything about roles or teams, or the refusal would tell a stranger which role and team ids exist.
+    if (accessEnabled && !(await createAuthorizationEngine(storage, options.engine).can({ identity: input.invitedBy, organizationId: input.organizationId, permission: accessKeys.membersInvite }))) {
+      throw new AccessError("You are not allowed to manage invitations.", "access_forbidden");
+    }
+    const roles = await assertInvitableRoles(input.organizationId, input.roleIds);
+    if (!(await storage.organizations.findById(input.organizationId))) {
+      throw new InvitationError("The organization does not exist.", "bad_request");
+    }
+    const teamIds = await assertOfferableTeams(input.organizationId, input.invitedBy, input.teamIds);
 
-      if (options.findIdentitiesByEmail && !input.allowExistingMember) {
-        for (const candidate of await options.findIdentitiesByEmail(email)) {
-          if (await storage.memberships.findByIdentity(input.organizationId, candidate)) {
-            throw new InvitationError("This e-mail address already belongs to a member of the organization.", "already_member");
-          }
+    if (options.findIdentitiesByEmail && !input.allowExistingMember) {
+      for (const candidate of await options.findIdentitiesByEmail(email)) {
+        if (await storage.memberships.findByIdentity(input.organizationId, candidate)) {
+          throw new InvitationError("This e-mail address already belongs to a member of the organization.", "already_member");
         }
       }
+    }
 
-      const token = generateInvitationToken();
-      const tokenHash = await hashInvitationToken(token);
-      const idempotency =
-        input.idempotencyKey === undefined
-          ? undefined
-          : {
-              key: assertIdempotencyKey(input.idempotencyKey),
-              hash: await hashInvitationToken(
-                JSON.stringify(
-                  teamIds.length === 0
-                    ? [email, [...new Set(roles.map((role) => role.id))].sort(), input.ttlMs ?? null]
-                    : [email, [...new Set(roles.map((role) => role.id))].sort(), input.ttlMs ?? null, teamIds],
-                ),
+    const token = generateInvitationToken();
+    const tokenHash = await hashInvitationToken(token);
+    const idempotency =
+      input.idempotencyKey === undefined
+        ? undefined
+        : {
+            key: assertIdempotencyKey(input.idempotencyKey),
+            hash: await hashInvitationToken(
+              JSON.stringify(
+                teamIds.length === 0
+                  ? [email, [...new Set(roles.map((role) => role.id))].sort(), input.ttlMs ?? null]
+                  : [email, [...new Set(roles.map((role) => role.id))].sort(), input.ttlMs ?? null, teamIds],
               ),
-            };
+            ),
+          };
 
-      const outcome = await serialized(() =>
-        storage.transaction(async (tx): Promise<{ replay: Invitation } | { created: Invitation }> => {
-          // Cross-process: sorted advisory locks so concurrent invites to the same email/org can't both pass the check.
-          const lockKeys = [`invite:email:${email}`, `invite:org:${input.organizationId}`];
-          if (accessEnabled) lockKeys.push(accessLockKey(input.organizationId));
-          for (const key of lockKeys.sort()) await tx.lock?.(key);
-          // Before the idempotency lookup too: a replay shows an invitation, which only someone allowed to invite may see.
-          if (accessEnabled) await assertMayInvite(tx, input.organizationId, input.invitedBy, roles.map((role) => role.id));
-          if (idempotency) {
-            const earlier = await tx.invitations.findByIdempotencyKey(input.organizationId, idempotency.key);
-            if (earlier) {
-              if (earlier.hash !== idempotency.hash) {
-                throw new InvitationError("This idempotency key was already used for a different invitation.", "idempotency_conflict");
-              }
-              return { replay: earlier.invitation };
+    const outcome = await serialized(() =>
+      storage.transaction(async (tx): Promise<{ replay: Invitation } | { created: Invitation }> => {
+        // Cross-process: sorted advisory locks so concurrent invites to the same email/org can't both pass the check.
+        const lockKeys = [`invite:email:${email}`, `invite:org:${input.organizationId}`];
+        if (accessEnabled) lockKeys.push(accessLockKey(input.organizationId));
+        for (const key of lockKeys.sort()) await tx.lock?.(key);
+        // Before the idempotency lookup too: a replay shows an invitation, which only someone allowed to invite may see.
+        if (accessEnabled) await assertMayInvite(tx, input.organizationId, input.invitedBy, roles.map((role) => role.id));
+        if (idempotency) {
+          const earlier = await tx.invitations.findByIdempotencyKey(input.organizationId, idempotency.key);
+          if (earlier) {
+            if (earlier.hash !== idempotency.hash) {
+              throw new InvitationError("This idempotency key was already used for a different invitation.", "idempotency_conflict");
             }
+            return { replay: earlier.invitation };
           }
-          const invitationId = generateId();
-          let authorization: AccessAuthorization | undefined;
-          if (accessEnabled) {
-            authorization = issueAccessAuthorization(input.invitedBy, {
-              operation: "invitation.create",
-              target: invitationId,
-              detail: accessSet(roles.map((role) => role.id)),
-              organizationId: input.organizationId,
-            });
-          }
-          await checkRate(tx.invitations, input.organizationId, email);
-          const at = now();
-          await tx.invitations.expireStale(input.organizationId, email, at);
-          const created = await tx.invitations.create({
-            id: invitationId,
+        }
+        const invitationId = generateId();
+        let authorization: AccessAuthorization | undefined;
+        if (accessEnabled) {
+          authorization = issueAccessAuthorization(input.invitedBy, {
+            operation: "invitation.create",
+            target: invitationId,
+            detail: accessSet(roles.map((role) => role.id)),
             organizationId: input.organizationId,
-            email,
-            roleIds: roles.map((role) => role.id),
-            ...(teamIds.length > 0 ? { teamIds } : {}),
-            tokenHash,
-            invitedBy: input.invitedBy,
-            createdAt: at,
-            expiresAt: new Date(at.getTime() + lifetime),
-            ...(idempotency ? { idempotency } : {}),
-            ...(authorization ? { authorization } : {}),
           });
-          await auditEvent(tx, input.invitedBy, "invitation.created", created, {
-            roles: roles.map((role) => role.name),
-            ...(teamIds.length > 0 ? { teamIds } : {}),
-          });
-          return { created };
-        }),
-      ).catch(async (error: unknown) => {
-        await recordAccessRefusal(storage, error, {
+        }
+        await checkRate(tx.invitations, input.organizationId, email);
+        const at = now();
+        await tx.invitations.expireStale(input.organizationId, email, at);
+        const created = await tx.invitations.create({
+          id: invitationId,
           organizationId: input.organizationId,
-          actor: input.invitedBy,
-          operation: "invite",
-          target: { type: "organization", id: input.organizationId },
+          email,
+          roleIds: roles.map((role) => role.id),
+          ...(teamIds.length > 0 ? { teamIds } : {}),
+          tokenHash,
+          invitedBy: input.invitedBy,
+          createdAt: at,
+          expiresAt: new Date(at.getTime() + lifetime),
+          ...(idempotency ? { idempotency } : {}),
+          ...(authorization ? { authorization } : {}),
         });
-        throw error;
+        await auditEvent(tx, input.invitedBy, "invitation.created", created, {
+          roles: roles.map((role) => role.name),
+          ...(teamIds.length > 0 ? { teamIds } : {}),
+          ...(replaces ? { replaces: replaces.id } : {}),
+        });
+        if (replaces) await auditEvent(tx, input.invitedBy, "invitation.resent", created, { replaces: replaces.id, previousStatus: replaces.status });
+        return { created };
+      }),
+    ).catch(async (error: unknown) => {
+      await recordAccessRefusal(storage, error, {
+        organizationId: input.organizationId,
+        actor: input.invitedBy,
+        operation: replaces ? "resend" : "invite",
+        target: replaces ? { type: "invitation", id: replaces.id } : { type: "organization", id: input.organizationId },
       });
+      throw error;
+    });
 
-      if ("replay" in outcome) return replayResult(outcome.replay);
-      return deliver(outcome.created, token, input.locale, input.invitedBy);
-    }) as InvitationService["invite"],
+    if ("replay" in outcome) return replayResult(outcome.replay);
+    return deliver(outcome.created, token, input.locale, input.invitedBy);
+  }
+
+  return {
+    invite: ((input: InviteInput) => issue(input)) as InvitationService["invite"],
 
     async resend(ref, resendOptions) {
       const existing = await findInOrganization(ref);
-      if (!existing || existing.status !== "pending") {
-        throw new InvitationError("Only a pending invitation can be sent again.", "invalid");
+      if (!existing) throw new InvitationError("That invitation does not exist.", "invalid");
+      if (existing.status === "accepted") {
+        throw new InvitationError("This invitation was already accepted: the person is a member, so there is nothing to send again.", "already_accepted");
+      }
+      if (existing.status === "revoked" || existing.status === "expired") {
+        // A revoked or expired invitation stays exactly as it is (its link is dead for good, and the history stays true): sending it
+        // again is a NEW invitation to the same address with the same roles and teams, made by whoever resends it, with every check
+        // of `invite` (permission, role reach, rate limits, "already a member", one pending invitation per address).
+        return (await issue(
+          {
+            organizationId: existing.organizationId,
+            email: existing.email,
+            roleIds: [...existing.roleIds],
+            ...(existing.teamIds.length > 0 ? { teamIds: [...existing.teamIds] } : {}),
+            invitedBy: ref.actor,
+            ...(resendOptions?.locale !== undefined ? { locale: resendOptions.locale } : {}),
+            ...(resendOptions?.ttlMs !== undefined ? { ttlMs: resendOptions.ttlMs } : {}),
+          },
+          existing,
+        )) as InviteResult;
       }
       const last = existing.delivery.lastAttemptAt;
       if (last && now().getTime() - last.getTime() < limits.resendCooldownMs) {

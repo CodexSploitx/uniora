@@ -85,6 +85,38 @@ describe.each(BACKENDS)("invitation routes over %s", (backend) => {
     expect(cross.body.code).toBe("invitation_not_found");
   });
 
+  it("sends a revoked invitation again as a new invitation, and says clearly when it cannot", async () => {
+    const { call } = await start(backend);
+    const invited = await call("POST", `${ORG}/invitations`, { actor: "mgr", body: { email: "back@example.com", roleIds: ["role_viewer"] } });
+    const id = invited.body.invitation.id as string;
+    expect((await call("DELETE", `${ORG}/invitations/${id}`, { actor: "mgr" })).body.status).toBe("revoked");
+
+    const resent = await call("POST", `${ORG}/invitations/${id}/resend`, { actor: "mgr", body: {} });
+    expect(resent.status).toBe(200);
+    expect(resent.body.invitation).toMatchObject({ email: "back@example.com", roleIds: ["role_viewer"], status: "pending", invitedBy: { subject: "mgr" } });
+    expect(resent.body.invitation.id).not.toBe(id);
+    // The old link stays dead, the new one works.
+    expect((await call("POST", "/v1/invitations/preview", { body: { token: tokenOf(invited.body.acceptUrl) } })).status).toBe(404);
+    const token = tokenOf(resent.body.acceptUrl);
+    expect((await call("POST", "/v1/invitations/preview", { body: { token } })).status).toBe(200);
+
+    // A second resend of the revoked one would be a second pending invitation for the address.
+    const duplicate = await call("POST", `${ORG}/invitations/${id}/resend`, { actor: "mgr", body: {} });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.code).toBe("invitation_duplicate_pending");
+
+    // Same gate as inviting.
+    await call("DELETE", `${ORG}/invitations/${resent.body.invitation.id}`, { actor: "mgr" });
+    expect((await call("POST", `${ORG}/invitations/${id}/resend`, { actor: "ana", body: {} })).body.code).toBe("forbidden");
+
+    // An accepted invitation is a member already: a distinct, typed answer.
+    const fresh = await call("POST", `${ORG}/invitations`, { actor: "mgr", body: { email: "done@example.com", roleIds: ["role_viewer"] } });
+    await call("POST", "/v1/invitations/accept", { body: { token: tokenOf(fresh.body.acceptUrl), identity: { subject: "done" }, verifiedEmail: "done@example.com" } });
+    const accepted = await call("POST", `${ORG}/invitations/${fresh.body.invitation.id}/resend`, { actor: "mgr", body: {} });
+    expect(accepted.status).toBe(409);
+    expect(accepted.body.code).toBe("invitation_already_accepted");
+  });
+
   it("does not return the secret link unless the server is told to", async () => {
     const { call } = await start(backend, { invitations: { acceptUrl: (t: string) => `https://app.test/invite/${t}` } });
     const invited = await call("POST", `${ORG}/invitations`, { actor: "mgr", body: { email: "q@example.com", roleIds: ["role_viewer"] } });
