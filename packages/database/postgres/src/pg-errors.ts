@@ -1,14 +1,21 @@
 const UNIQUE_VIOLATION = "23505";
 const FOREIGN_KEY_VIOLATION = "23503";
+const RESTRICT_VIOLATION = "23001";
 
 /** Postgres error code 23505 ("unique_violation"). */
 export function isUniqueViolation(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error as { code?: unknown }).code === UNIQUE_VIOLATION;
 }
 
-/** Postgres error code 23503 ("foreign_key_violation"). */
+/**
+ * A foreign key stopped the statement: `23503` ("foreign_key_violation") or `23001` ("restrict_violation"). The same
+ * `on delete restrict` constraint raises `23503` on older servers and `23001` ("violates RESTRICT setting of foreign key
+ * constraint") on newer ones (PostgreSQL 17+, PGlite), so callers must not tell them apart.
+ */
 export function isForeignKeyViolation(error: unknown): boolean {
-  return error instanceof Error && "code" in error && (error as { code?: unknown }).code === FOREIGN_KEY_VIOLATION;
+  if (!(error instanceof Error) || !("code" in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === FOREIGN_KEY_VIOLATION || code === RESTRICT_VIOLATION;
 }
 
 /**

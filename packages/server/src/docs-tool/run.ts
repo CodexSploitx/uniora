@@ -1,6 +1,6 @@
 import { allRoutes } from "../routes/index.js";
 import type { Route } from "../route.js";
-import { platformOptions, startFixture } from "../test-support/harness.js";
+import { integrationsOptions, platformOptions, startFixture } from "../test-support/harness.js";
 import type { Context, Step } from "./scenario.js";
 import { STEPS } from "./scenario.js";
 
@@ -32,7 +32,7 @@ export function toRequest(route: Route, input: Record<string, unknown>): { path:
 
 /** Runs the whole scenario against a real server (SQLite) and records what it answered. */
 export async function runScenario(): Promise<Recorded[]> {
-  const fixture = await startFixture("sqlite", (backend) => platformOptions(backend, { limits: { rateBurst: 1000, ratePerSecond: 1000 } }));
+  const fixture = await startFixture("sqlite", async (backend) => ({ ...(await platformOptions(backend)), ...(await integrationsOptions(backend)), limits: { rateBurst: 1000, ratePerSecond: 1000 } }));
   try {
     const { token } = await fixture.issue({ name: "backend" });
     const results = new Map<string, unknown>();

@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { definePlatformConformance, type PlatformHarness } from "@uniora/storage-conformance";
 import { applyMigrations } from "./migrate.js";
-import { AUDIT_APPEND_ONLY_TRIGGERS_V2, ORGANIZATION_GUARD_TRIGGERS } from "./migrations/0033_organization_deletion.js";
+import { AUDIT_APPEND_ONLY_TRIGGERS_V2, ORGANIZATION_GUARD_TRIGGERS } from "./migrations/0036_organization_deletion.js";
 import { AUDIT_CHECKPOINT_TRIGGERS } from "./migrations/0007_audit_log_retention.js";
 import { MIGRATION_0022_PLATFORM } from "./migrations/0022_platform.js";
 import { MIGRATION_0023_PLATFORM_HARDENING } from "./migrations/0023_platform_hardening.js";

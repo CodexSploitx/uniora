@@ -3,15 +3,17 @@ import {
   bootstrapPlatform,
   createApiCredentialService,
   createMemoryApiCredentialStorage,
+  createMemoryIntegrationStorage,
   createMemoryPlatformStorage,
   createMemoryWebhookStorage,
   createMemoryStorage,
   createOrganizationWithOwner,
+  registerIntegrationPermissions,
 } from "@uniora/core";
-import type { ApiCredentialStorage, ApiScope, PlatformStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
+import type { ApiCredentialStorage, ApiScope, IntegrationStorage, PlatformStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
 import { Pool } from "pg";
-import { applyMigrations as applyPostgresMigrations, createPostgresApiCredentialStorage, createPostgresPlatformStorage, createPostgresStorage, createPostgresWebhookStorage } from "@uniora/postgres";
-import { applyMigrations, createSqliteApiCredentialStorage, createSqlitePlatformStorage, createSqliteStorage, createSqliteWebhookStorage } from "@uniora/sqlite";
+import { applyMigrations as applyPostgresMigrations, createPostgresApiCredentialStorage, createPostgresIntegrationStorage, createPostgresPlatformStorage, createPostgresStorage, createPostgresWebhookStorage } from "@uniora/postgres";
+import { applyMigrations, createSqliteApiCredentialStorage, createSqliteIntegrationStorage, createSqlitePlatformStorage, createSqliteStorage, createSqliteWebhookStorage } from "@uniora/sqlite";
 import { createJsonLogger, createUnioraServer, silentLogger } from "../index.js";
 import type { LogEntry, RunningServer, UnioraServerOptions } from "../index.js";
 import { nowSeconds, signJwt, testKey } from "./jwt.js";
@@ -32,6 +34,10 @@ export const ALL_SCOPES: ApiScope[] = [
   "actor:verified",
   "actor:assert",
   "platform:admin",
+  "integrations:read",
+  "integrations:write",
+  "events:publish",
+  "organization-keys:verify",
 ];
 
 export type BackendName = "memory" | "sqlite" | "postgres";
@@ -53,6 +59,7 @@ export interface Backend {
   readonly credentials: ApiCredentialStorage;
   readonly platform: PlatformStorage;
   readonly webhooks: WebhookStorage;
+  readonly integrations: IntegrationStorage;
   close(): void;
 }
 
@@ -67,15 +74,15 @@ export async function createBackend(name: BackendName): Promise<Backend> {
       "select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname in ('uniora', 'uniora_api', 'uniora_platform', 'uniora_webhooks') and tablename <> 'schema_migrations'",
     );
     if (tables.rows.length > 0) await pool.query(`truncate table ${tables.rows.map((row) => row.name).join(", ")} cascade`);
-    return { storage: createPostgresStorage(pool), credentials: createPostgresApiCredentialStorage(pool), platform: createPostgresPlatformStorage(pool), webhooks: createPostgresWebhookStorage(pool), close() {} };
+    return { storage: createPostgresStorage(pool), credentials: createPostgresApiCredentialStorage(pool), platform: createPostgresPlatformStorage(pool), webhooks: createPostgresWebhookStorage(pool), integrations: createPostgresIntegrationStorage(pool), close() {} };
   }
   if (name === "memory") {
     const storage = createMemoryStorage();
-    return { storage, credentials: createMemoryApiCredentialStorage(), platform: createMemoryPlatformStorage({ auditLogs: storage.auditLogs }), webhooks: createMemoryWebhookStorage({ auditLogs: storage.auditLogs }), close() {} };
+    return { storage, credentials: createMemoryApiCredentialStorage(), platform: createMemoryPlatformStorage({ auditLogs: storage.auditLogs }), webhooks: createMemoryWebhookStorage({ auditLogs: storage.auditLogs, organizations: storage.organizations }), integrations: createMemoryIntegrationStorage({ auditLogs: storage.auditLogs, organizations: storage.organizations }), close() {} };
   }
   const db = new Database(":memory:");
   applyMigrations(db);
-  return { storage: createSqliteStorage(db), credentials: createSqliteApiCredentialStorage(db), platform: createSqlitePlatformStorage(db), webhooks: createSqliteWebhookStorage(db), close: () => db.close() };
+  return { storage: createSqliteStorage(db), credentials: createSqliteApiCredentialStorage(db), platform: createSqlitePlatformStorage(db), webhooks: createSqliteWebhookStorage(db), integrations: createSqliteIntegrationStorage(db), close: () => db.close() };
 }
 
 /** An organization "acme" with an owner, a viewer role with `reports.read` and two members, and one more organization "globex". */
@@ -246,4 +253,15 @@ export function machineOptions(extra: Partial<UnioraServerOptions> = {}): Partia
     ],
     ...extra,
   };
+}
+
+/** The integrations of an application: its catalog (two scopes, two events), the four permissions registered, keys that start with `acme_live_`. Pass it (awaited) as `options` of `startFixture`. */
+export async function integrationsOptions(backend: Backend, extra: Partial<NonNullable<UnioraServerOptions["integrations"]>> = {}, more: Partial<UnioraServerOptions> = {}): Promise<Partial<UnioraServerOptions>> {
+  await registerIntegrationPermissions(backend.storage.permissions);
+  await backend.integrations.scopes.register({ key: "invoices:read", description: "Read invoices", group: "Billing" });
+  await backend.integrations.scopes.register({ key: "invoices:write", description: "Create and edit invoices", group: "Billing", sensitive: true, implies: ["invoices:read"] });
+  await backend.integrations.events.register({ type: "invoice.paid", description: "An invoice was paid", group: "Billing" });
+  await backend.integrations.events.register({ type: "invoice.created", description: "An invoice was created", group: "Billing" });
+  // The endpoints of organizations: the worker is switched off so a test or an example never calls out.
+  return { integrations: { storage: backend.integrations, keyPrefix: "acme_live_", ...extra }, webhooks: { storage: backend.webhooks, run: false, integrations: { catalog: backend.integrations.events } }, ...more };
 }

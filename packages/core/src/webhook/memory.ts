@@ -1,5 +1,6 @@
 import { createMemoryStorage } from "../storage/memory.js";
 import type { AuditLogRepository } from "../audit-log/repository.js";
+import type { OrganizationRepository } from "../organization/repository.js";
 import { WebhookError } from "./errors.js";
 import {
   MAX_WEBHOOK_ENDPOINTS,
@@ -7,7 +8,9 @@ import {
   assertValidUpdateWebhookEndpoint,
   assertWebhookDelivery,
   assertWebhookSecret,
+  assertWebhookOrganizationsChangeable,
   assertWebhookVersion,
+  clampWebhookEndpointPage,
   normalizeWebhookReason,
   resolveWebhookClaim,
 } from "./repository.js";
@@ -31,6 +34,8 @@ const publicDelivery = ({ leasedUntil: _leased, ...delivery }: StoredDelivery): 
 export interface MemoryWebhookStorageOptions {
   /** Where audit entries go. Pass `storage.auditLogs` of the `UnioraStorage` you use so both share one trail. */
   auditLogs?: AuditLogRepository;
+  /** Pass `storage.organizations` of the `UnioraStorage` you use: an endpoint of an organization that does not exist is then refused, as the databases do. */
+  organizations?: Pick<OrganizationRepository, "findById">;
 }
 
 /** In-memory `WebhookStorage` for tests and prototypes. It enforces the same rules as the database backends. */
@@ -50,10 +55,20 @@ export function createMemoryWebhookStorage(options: MemoryWebhookStorageOptions 
     async create(input) {
       const valid = assertValidCreateWebhookEndpoint(input);
       if (endpointRows.has(input.id)) throw new WebhookError(`A webhook endpoint with id "${input.id}" already exists.`);
-      if (endpointRows.size >= MAX_WEBHOOK_ENDPOINTS) throw new WebhookError(`At most ${MAX_WEBHOOK_ENDPOINTS} webhook endpoints.`, "webhook_endpoint_limit");
+      if (input.organizationId !== undefined && options.organizations && !(await options.organizations.findById(input.organizationId))) {
+        throw new WebhookError(`Organization not found: ${input.organizationId}`, "webhook_organizations_invalid");
+      }
+      if (input.organizationId === undefined) {
+        if ([...endpointRows.values()].filter((row) => row.organizationId === undefined).length >= MAX_WEBHOOK_ENDPOINTS) {
+          throw new WebhookError(`At most ${MAX_WEBHOOK_ENDPOINTS} webhook endpoints.`, "webhook_endpoint_limit");
+        }
+      } else if ([...endpointRows.values()].filter((row) => row.organizationId === input.organizationId).length >= input.maxPerOrganization!) {
+        throw new WebhookError(`An organization can have at most ${input.maxPerOrganization} webhook endpoints.`, "webhook_endpoint_limit");
+      }
       const now = new Date();
       const row: StoredEndpoint = {
         id: input.id,
+        ...(input.organizationId !== undefined ? { organizationId: input.organizationId } : {}),
         url: valid.url,
         ...(valid.description !== undefined ? { description: valid.description } : {}),
         events: valid.events,
@@ -73,6 +88,7 @@ export function createMemoryWebhookStorage(options: MemoryWebhookStorageOptions 
     async update(id, input) {
       const valid = assertValidUpdateWebhookEndpoint(input);
       const row = get(id);
+      assertWebhookOrganizationsChangeable(row, input);
       assertWebhookVersion(row, input.expectedVersion);
       if (valid.url !== undefined) row.url = valid.url;
       if (valid.description !== undefined) {
@@ -155,16 +171,35 @@ export function createMemoryWebhookStorage(options: MemoryWebhookStorageOptions 
     },
 
     async search(options = {}) {
-      const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
       return [...endpointRows.values()]
-        .filter((row) => (options.status === undefined || row.status === options.status) && (options.after === undefined || row.id > options.after))
+        .filter((row) => row.organizationId === undefined && (options.status === undefined || row.status === options.status) && (options.after === undefined || row.id > options.after))
         .sort(byId)
-        .slice(0, limit)
+        .slice(0, clampWebhookEndpointPage(options.limit))
         .map(publicEndpoint);
     },
 
     async count(options = {}) {
-      return [...endpointRows.values()].filter((row) => options.status === undefined || row.status === options.status).length;
+      return [...endpointRows.values()].filter((row) => row.organizationId === undefined && (options.status === undefined || row.status === options.status)).length;
+    },
+
+    async searchByOrganization(organizationId, options = {}) {
+      return [...endpointRows.values()]
+        .filter((row) => row.organizationId === organizationId && (options.status === undefined || row.status === options.status) && (options.after === undefined || row.id > options.after))
+        .sort(byId)
+        .slice(0, clampWebhookEndpointPage(options.limit))
+        .map(publicEndpoint);
+    },
+
+    async countByOrganization(organizationId, options = {}) {
+      return [...endpointRows.values()].filter((row) => row.organizationId === organizationId && (options.status === undefined || row.status === options.status)).length;
+    },
+
+    async listForEvent(organizationId, options = {}) {
+      return [...endpointRows.values()]
+        .filter((row) => row.organizationId === organizationId && (row.status === "enabled" || row.disabledReason === "too_many_failures") && (options.after === undefined || row.id > options.after))
+        .sort(byId)
+        .slice(0, clampWebhookEndpointPage(options.limit))
+        .map(publicEndpoint);
     },
 
     async delete(id) {
@@ -196,11 +231,15 @@ export function createMemoryWebhookStorage(options: MemoryWebhookStorageOptions 
     },
 
     async claim(options) {
-      const { limit, leaseSeconds, now } = resolveWebhookClaim(options);
-      const due = [...deliveryRows.values()]
+      const { limit, leaseSeconds, now, perEndpoint } = resolveWebhookClaim(options);
+      const eligible = [...deliveryRows.values()]
         .filter((row) => row.status === "pending" && row.availableAt <= now && (row.leasedUntil === undefined || row.leasedUntil <= now) && endpointRows.get(row.endpointId)?.status === "enabled")
-        .sort((a, b) => a.seq - b.seq)
-        .slice(0, limit);
+        .sort((a, b) => a.seq - b.seq);
+      const taken = new Map<string, number>();
+      const due =
+        perEndpoint === undefined
+          ? eligible.slice(0, limit)
+          : eligible.filter((row) => (taken.get(row.endpointId) ?? 0) < perEndpoint && (taken.set(row.endpointId, (taken.get(row.endpointId) ?? 0) + 1), true)).slice(0, limit);
       for (const row of due) {
         row.attempts += 1;
         row.leasedUntil = new Date(now.getTime() + leaseSeconds * 1000);
@@ -265,7 +304,8 @@ export function createMemoryWebhookStorage(options: MemoryWebhookStorageOptions 
     },
 
     async count(options = {}) {
-      return [...deliveryRows.values()].filter((row) => (options.endpointId === undefined || row.endpointId === options.endpointId) && (options.status === undefined || row.status === options.status)).length;
+      const n = [...deliveryRows.values()].filter((row) => (options.endpointId === undefined || row.endpointId === options.endpointId) && (options.status === undefined || row.status === options.status)).length;
+      return options.limit === undefined ? n : Math.min(n, options.limit);
     },
 
     async pruneDelivered(before) {

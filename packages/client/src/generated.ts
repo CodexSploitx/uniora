@@ -354,6 +354,24 @@ export interface Operations {
       features: Record<string, boolean>;
     };
   };
+  /** Record an event of your application for an organization */
+  "events.publish": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** An event type of your catalog. */
+    type: string;
+    /** Your own id for the event, for idempotency. Generated when omitted. */
+    id?: string;
+    payload?: Record<string, JsonValue>;
+  };
+    output: {
+      id: string;
+      type: string;
+      organizationId: string;
+      createdAt: string;
+    };
+  };
   /** The feature catalog */
   "features.list": {
     input: {
@@ -375,6 +393,57 @@ export interface Operations {
         reason?: string;
         /** When the kill switch last turned the default off. Absent if it never did. */
         updatedAt?: string;
+      }[];
+      nextCursor: string | null;
+    };
+  };
+  /** List the events your application declared */
+  "integrations.events.list": {
+    input: {
+    /** Items per page. At most the server's maximum. */
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    /** Only this group. */
+    group?: string;
+  };
+    output: {
+      items: {
+        type: string;
+        description: string;
+        group?: string;
+        deprecatedAt?: string;
+        createdAt: string;
+        updatedAt: string;
+      }[];
+      nextCursor: string | null;
+    };
+  };
+  /** List the scopes your application declared */
+  "integrations.scopes.list": {
+    input: {
+    /** Items per page. At most the server's maximum. */
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    /** Only this group. */
+    group?: string;
+  };
+    output: {
+      items: {
+        key: string;
+        description: string;
+        group?: string;
+        /** Informative: a screen may warn before giving it. */
+        sensitive: boolean;
+        /** The ceiling: whoever gives this scope to a key must hold this permission in the organization. */
+        requiresPermission?: string;
+        /** Scopes a key holding this one holds too. */
+        implies: string[];
+        /** Retired: it cannot be given again, and keys that already hold it keep it. */
+        deprecatedAt?: string;
+        createdAt: string;
+        updatedAt: string;
       }[];
       nextCursor: string | null;
     };
@@ -575,6 +644,238 @@ export interface Operations {
     membershipId: string;
   };
     output: Member;
+  };
+  /** Create an API key for an organization */
+  "organizationKeys.create": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** What the key is for, for the person who looks at the list. */
+    name: string;
+    /** 1 to 50 scopes of your catalog. */
+    scopes: string[];
+    /** When it stops working. At most five years ahead; omit for no expiry. */
+    expiresAt?: string | Date;
+  };
+    output: {
+      key: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      };
+      /** THE WHOLE KEY. It is shown only in this answer and cannot be recovered: show it to the person once, never log it. */
+      token: string;
+    };
+  };
+  /** Read an API key of an organization */
+  "organizationKeys.get": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      name: string;
+      /** As given. The key also holds what these scopes imply. */
+      scopes: string[];
+      /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+      hint: string;
+      createdAt: string;
+      createdBy: Identity;
+      updatedAt: string;
+      expiresAt?: string;
+      revokedAt?: string;
+      revokedBy?: Identity;
+      /** Refreshed at most every five minutes. */
+      lastUsedAt?: string;
+      /** The key this one replaced. */
+      rotatedFromId?: string;
+      version: number;
+    };
+  };
+  /** List an organization's API keys */
+  "organizationKeys.list": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** Items per page. At most the server's maximum. */
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    state?: "active" | "inactive";
+  };
+    output: {
+      items: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      }[];
+      nextCursor: string | null;
+    };
+  };
+  /** Revoke an API key */
+  "organizationKeys.revoke": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      name: string;
+      /** As given. The key also holds what these scopes imply. */
+      scopes: string[];
+      /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+      hint: string;
+      createdAt: string;
+      createdBy: Identity;
+      updatedAt: string;
+      expiresAt?: string;
+      revokedAt?: string;
+      revokedBy?: Identity;
+      /** Refreshed at most every five minutes. */
+      lastUsedAt?: string;
+      /** The key this one replaced. */
+      rotatedFromId?: string;
+      version: number;
+    };
+  };
+  /** Replace an API key with a new one, without downtime */
+  "organizationKeys.rotate": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+    /** How long the old key keeps working. */
+    graceSeconds?: number;
+  };
+    output: {
+      key: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      };
+      /** The new key, shown only here. */
+      token: string;
+      previous: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      };
+    };
+  };
+  /** Change an API key's name, scopes or expiry */
+  "organizationKeys.update": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+    name?: string;
+    /** 1 to 50 scopes of your catalog. */
+    scopes?: string[];
+    expiresAt?: string | Date | null;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      name: string;
+      /** As given. The key also holds what these scopes imply. */
+      scopes: string[];
+      /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+      hint: string;
+      createdAt: string;
+      createdBy: Identity;
+      updatedAt: string;
+      expiresAt?: string;
+      revokedAt?: string;
+      revokedBy?: Identity;
+      /** Refreshed at most every five minutes. */
+      lastUsedAt?: string;
+      /** The key this one replaced. */
+      rotatedFromId?: string;
+      version: number;
+    };
+  };
+  /** Check an API key that one of your customers sent you */
+  "organizationKeys.verify": {
+    input: {
+    /** The key exactly as the customer sent it (without `Bearer `). */
+    key: string;
+  };
+    output: {
+      valid: boolean;
+      organizationId?: string;
+      keyId?: string;
+      /** The scopes of the key plus everything they imply. */
+      scopes?: string[];
+    };
   };
   /** Create an organization with its first Owner */
   "organizations.create": {
@@ -1772,6 +2073,317 @@ export interface Operations {
   };
     output: Team;
   };
+  /** Register a webhook endpoint for an organization */
+  "webhookEndpoints.create": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send. */
+    url: string;
+    /** What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`). */
+    events: string[];
+    description?: string;
+  };
+    output: {
+      endpoint: {
+        id: string;
+        organizationId: string;
+        url: string;
+        description?: string;
+        events: string[];
+        status: "enabled" | "disabled";
+        /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+        disabledReason?: string;
+        disabledAt?: string;
+        consecutiveFailures: number;
+        lastSuccessAt?: string;
+        lastFailureAt?: string;
+        createdAt: string;
+        updatedAt: string;
+        createdBy: Identity;
+        version: number;
+      };
+      /** `whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it. */
+      secret: string;
+    };
+  };
+  /** Delete a webhook endpoint */
+  "webhookEndpoints.delete": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      deleted: boolean;
+    };
+  };
+  /** List the deliveries of a webhook endpoint */
+  "webhookEndpoints.deliveries": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    status?: "pending" | "delivered" | "dead";
+    eventType?: string;
+  };
+    output: {
+      items: ({
+        id: string;
+        seq: number;
+        endpointId: string;
+        /** Also the `webhook-id` the receiver sees, the same on every retry. */
+        eventId: string;
+        eventType: string;
+        status: "pending" | "delivered" | "dead";
+        attempts: number;
+        createdAt: string;
+        availableAt: string;
+        deliveredAt?: string;
+        /** Sanitized: never the receiver's response body. */
+        lastError?: string;
+        lastHttpStatus?: number;
+        lastDurationMs?: number;
+      })[];
+      nextCursor: string | null;
+    };
+  };
+  /** Switch a webhook endpoint off */
+  "webhookEndpoints.disable": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
+  /** Switch a webhook endpoint on */
+  "webhookEndpoints.enable": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
+  /** Read a webhook endpoint of an organization */
+  "webhookEndpoints.get": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
+  /** List an organization's webhook endpoints */
+  "webhookEndpoints.list": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    status?: "enabled" | "disabled";
+  };
+    output: {
+      items: ({
+        id: string;
+        organizationId: string;
+        url: string;
+        description?: string;
+        events: string[];
+        status: "enabled" | "disabled";
+        /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+        disabledReason?: string;
+        disabledAt?: string;
+        consecutiveFailures: number;
+        lastSuccessAt?: string;
+        lastFailureAt?: string;
+        createdAt: string;
+        updatedAt: string;
+        createdBy: Identity;
+        version: number;
+      })[];
+      nextCursor: string | null;
+    };
+  };
+  /** Send a failed delivery again */
+  "webhookEndpoints.requeueDelivery": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    /** The delivery. */
+    deliveryId: string;
+  };
+    output: {
+      id: string;
+      seq: number;
+      endpointId: string;
+      /** Also the `webhook-id` the receiver sees, the same on every retry. */
+      eventId: string;
+      eventType: string;
+      status: "pending" | "delivered" | "dead";
+      attempts: number;
+      createdAt: string;
+      availableAt: string;
+      deliveredAt?: string;
+      /** Sanitized: never the receiver's response body. */
+      lastError?: string;
+      lastHttpStatus?: number;
+      lastDurationMs?: number;
+    };
+  };
+  /** Give a webhook endpoint a new signing secret */
+  "webhookEndpoints.rotateSecret": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    graceSeconds?: number;
+  };
+    output: {
+      endpoint: {
+        id: string;
+        organizationId: string;
+        url: string;
+        description?: string;
+        events: string[];
+        status: "enabled" | "disabled";
+        /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+        disabledReason?: string;
+        disabledAt?: string;
+        consecutiveFailures: number;
+        lastSuccessAt?: string;
+        lastFailureAt?: string;
+        createdAt: string;
+        updatedAt: string;
+        createdBy: Identity;
+        version: number;
+      };
+      /** `whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it. */
+      secret: string;
+    };
+  };
+  /** Send a test event to a webhook endpoint */
+  "webhookEndpoints.test": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      seq: number;
+      endpointId: string;
+      /** Also the `webhook-id` the receiver sees, the same on every retry. */
+      eventId: string;
+      eventType: string;
+      status: "pending" | "delivered" | "dead";
+      attempts: number;
+      createdAt: string;
+      availableAt: string;
+      deliveredAt?: string;
+      /** Sanitized: never the receiver's response body. */
+      lastError?: string;
+      lastHttpStatus?: number;
+      lastDurationMs?: number;
+    };
+  };
+  /** Change a webhook endpoint's URL, events or description */
+  "webhookEndpoints.update": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    /** Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send. */
+    url?: string;
+    /** What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`). */
+    events?: string[];
+    description?: string | null;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
 }
 
 /** How to call each operation. `safe`: it changes nothing, so a retry is always safe. */
@@ -1856,6 +2468,22 @@ export const OPERATIONS = {
     idempotent: false,
     status: 200,
   },
+  "events.publish": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/events",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["type","id","payload"],
+    hasBody: true,
+    scope: "events:publish",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
   "features.list": {
     method: "GET",
     path: "/v1/features",
@@ -1864,6 +2492,38 @@ export const OPERATIONS = {
     body: [],
     hasBody: false,
     scope: "organizations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "integrations.events.list": {
+    method: "GET",
+    path: "/v1/integration/events",
+    pathParams: [],
+    query: ["limit","cursor","group"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "integrations.scopes.list": {
+    method: "GET",
+    path: "/v1/integration/scopes",
+    pathParams: [],
+    query: ["limit","cursor","group"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
     delegated: false,
     actorToken: false,
     platform: false,
@@ -2077,6 +2737,118 @@ export const OPERATIONS = {
     platform: false,
     safe: false,
     ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.create": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/api-keys",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["name","scopes","expiresAt"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "organizationKeys.get": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.list": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/api-keys",
+    pathParams: ["organizationId"],
+    query: ["limit","cursor","state"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.revoke": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId/revoke",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.rotate": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId/rotate",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: ["graceSeconds"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "organizationKeys.update": {
+    method: "PATCH",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: ["name","scopes","expiresAt"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.verify": {
+    method: "POST",
+    path: "/v1/organization-api-keys/verify",
+    pathParams: [],
+    query: [],
+    body: ["key"],
+    hasBody: true,
+    scope: "organization-keys:verify",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
     idempotent: false,
     status: 200,
   },
@@ -3080,6 +3852,182 @@ export const OPERATIONS = {
     body: ["name","slug","externalId","parentId","metadata","settings"],
     hasBody: true,
     scope: "teams:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.create": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["url","events","description"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "webhookEndpoints.delete": {
+    method: "DELETE",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.deliveries": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries",
+    pathParams: ["organizationId","endpointId"],
+    query: ["limit","cursor","status","eventType"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.disable": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/disable",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.enable": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/enable",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.get": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.list": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/webhook-endpoints",
+    pathParams: ["organizationId"],
+    query: ["limit","cursor","status"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.requeueDelivery": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries/:deliveryId/requeue",
+    pathParams: ["organizationId","endpointId","deliveryId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.rotateSecret": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/rotate-secret",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: ["graceSeconds"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.test": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/test",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "webhookEndpoints.update": {
+    method: "PATCH",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: ["url","events","description"],
+    hasBody: true,
+    scope: "integrations:write",
     delegated: true,
     actorToken: false,
     platform: false,

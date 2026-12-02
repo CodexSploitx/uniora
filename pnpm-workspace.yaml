@@ -29,8 +29,7 @@ overrides:
   source-map-js: ">=1.2.2"
   sharp: ">=0.35.5"
   "@modelcontextprotocol/sdk": ">=1.31.0"
-  # GHSA-ghv9-86vm-4v8m (command injection on Windows, critical): fixed in 7.1.0. Reached only through shadcn (apps/playground, private).
-  cross-spawn: "^7.1.2"
+  cross-spawn: ">=7.1.0 <8"
 
 # No fixed version of braces exists yet (3.0.3 is the latest). Reached only through devDependencies
 # (eslint-config-next, shadcn) of apps/playground (private, never published) and @uniora/studio — a

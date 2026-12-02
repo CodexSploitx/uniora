@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { applyAnchor, assertAuditInput, assertPruneCutoff, computeAuditEntryHash } from "@uniora/core";
 import type { ChainedAuditFields } from "@uniora/core";
 import type { SqliteExecutor } from "../executor.js";
-import { AUDIT_NO_DELETE_TRIGGER_V2 } from "../migrations/0033_organization_deletion.js";
+import { AUDIT_NO_DELETE_TRIGGER_V2 } from "../migrations/0036_organization_deletion.js";
 
 interface AuditLogRow {
   id: string;

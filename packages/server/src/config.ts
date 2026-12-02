@@ -1,12 +1,14 @@
 import { isIP } from "node:net";
-import type { ApiCredentialStorage, AuthorizationEngineOptions, InvitationServiceOptions, OutboxRepository, PlatformEngineOptions, PlatformStorage, PolicyServiceOptions, UnioraStorage, WebhookStorage, WebhookUrlPolicy } from "@uniora/core";
-import { isReservedIdentityProvider } from "@uniora/core";
+import type { ApiCredentialStorage, AuthorizationEngineOptions, IntegrationPermissionKeys, IntegrationServiceOptions, IntegrationStorage, InvitationServiceOptions, OutboxRepository, PlatformEngineOptions, PlatformStorage, PolicyServiceOptions, UnioraStorage, WebhookStorage, WebhookUrlPolicy } from "@uniora/core";
+import { assertOrganizationKeyPrefix, createOrganizationKeyAuthenticator, isReservedIdentityProvider } from "@uniora/core";
+import type { OrganizationKeyAuthenticator } from "@uniora/core";
 import { resolveActorTokenProviders } from "./actor-token.js";
 import type { ActorTokenProvider, ResolvedProvider } from "./actor-token.js";
 import { resolveMachineTokenProviders } from "./machine-token.js";
 import type { MachineTokenProvider, ResolvedMachineProviders } from "./machine-token.js";
 import { createJsonLogger } from "./logger.js";
 import type { Logger } from "./logger.js";
+import type { WebhookDispatcherOptions } from "./webhooks/dispatcher.js";
 
 /** The server refuses to start in a way that would be unsafe or ambiguous. Always fail closed. */
 export class ServerConfigError extends Error {
@@ -108,6 +110,14 @@ export interface WebhooksConfig {
   urlPolicy?: WebhookUrlPolicy;
   /** Run the dispatcher inside `listen()` (default `true`). Turn it off to run it somewhere else (`uniora webhooks run`) and keep this process for requests. */
   run?: boolean;
+  /**
+   * Also send the events of your application to the webhook endpoints of ORGANIZATIONS (see `createOrganizationWebhookService`). The
+   * `catalog` is your application's event catalog (`integrationStorage.events`); `urlPolicy` is what a customer's endpoint may point at
+   * (default: https and public hosts only, and never the operator's `urlPolicy` above). See `WebhookDispatcherOptions.integrations`.
+   */
+  integrations?: WebhookDispatcherOptions["integrations"];
+  /** The `user-agent` of every delivery. Default `uniora-webhooks/1`. */
+  userAgent?: string;
   concurrency?: number;
   timeoutMs?: number;
   maxAttempts?: number;
@@ -116,6 +126,25 @@ export interface WebhooksConfig {
   disableAfterMinutes?: number;
   pollIntervalMs?: number;
   retainDeliveredDays?: number;
+}
+
+export interface IntegrationsConfig {
+  /** The catalog your application declared and the API keys of its organizations (`createPostgresIntegrationStorage(pool)`). Its own scope: the key digests live there. */
+  storage: IntegrationStorage;
+  /** What the keys of your organizations start with (`"acme_live_"`): yours, never UNIORA's. */
+  keyPrefix: string;
+  /** Prefixes `organization-keys.verify` accepts besides `keyPrefix`, to keep honouring an old one while you change it. */
+  acceptedPrefixes?: readonly string[];
+  permissions?: Partial<IntegrationPermissionKeys>;
+  /** The function an organization must have for integrations (see `createIntegrationService`). */
+  requiredFeature?: string;
+  limits?: IntegrationServiceOptions["limits"];
+  /**
+   * Webhook endpoints an organization may hold (default 10, at most 50). The routes of the endpoints need `webhooks` (the storage and the
+   * dispatcher) with `webhooks.integrations` (the event catalog and the URL policy a customer's URL is held to); without them they
+   * answer `501 organization_webhooks_not_configured`.
+   */
+  maxWebhookEndpoints?: number;
 }
 
 export interface UnioraServerOptions {
@@ -176,6 +205,11 @@ export interface UnioraServerOptions {
    * from an API route: an endpoint receives the events of EVERY organization.
    */
   webhooks?: WebhooksConfig;
+  /**
+   * Keys and webhooks that belong to each organization of YOUR application (see `guides/integrations.md`): the routes under
+   * `/v1/organizations/:organizationId/api-keys`, the catalog and the verification of a customer's key. Without it they answer 501.
+   */
+  integrations?: IntegrationsConfig;
   /** Refuse every write with 503 `read_only` (during a migration or an incident). */
   readOnly?: boolean;
   /**
@@ -213,6 +247,10 @@ export interface ResolvedConfig {
   readonly sharedRateLimit: boolean;
   readonly platform: ResolvedPlatform | undefined;
   readonly webhooks: WebhooksConfig | undefined;
+  /** `undefined` until the operator configures `integrations`: the routes of the organizations' keys then answer 501 `integrations_not_configured`. */
+  readonly integrations: IntegrationsConfig | undefined;
+  /** Checks a key a customer of your application sent (`POST /v1/organization-api-keys/verify`). One for the whole server: it keeps the scope graph and the last-use throttle. */
+  readonly organizationKeyAuthenticator: OrganizationKeyAuthenticator | undefined;
   readonly readOnly: boolean;
   readonly trustedProxyHops: number;
   readonly trustedProxies: ReadonlySet<string> | undefined;
@@ -314,6 +352,8 @@ export function resolveConfig(options: UnioraServerOptions): ResolvedConfig {
     sharedRateLimit: options.sharedRateLimit === true,
     platform,
     webhooks: resolveWebhooks(options.webhooks, options.storage),
+    integrations: resolveIntegrations(options.integrations),
+    organizationKeyAuthenticator: options.integrations ? createKeyAuthenticator(options.integrations, options.storage, options.now) : undefined,
     readOnly: options.readOnly === true,
     trustedProxyHops: hops,
     trustedProxies,
@@ -363,14 +403,43 @@ function resolvePlatform(input: PlatformConfig | undefined, actorProviders: read
   });
 }
 
+function resolveIntegrations(input: IntegrationsConfig | undefined): IntegrationsConfig | undefined {
+  if (input === undefined) return undefined;
+  if (typeof input !== "object" || input === null || !input.storage?.organizationKeys || !input.storage.scopes) throw new ServerConfigError("`integrations.storage` is required.");
+  const known = new Set(["storage", "keyPrefix", "acceptedPrefixes", "permissions", "requiredFeature", "limits", "maxWebhookEndpoints"]);
+  for (const key of Object.keys(input)) if (!known.has(key)) throw new ServerConfigError(`integrations: unknown option "${key}".`);
+  try {
+    assertOrganizationKeyPrefix(input.keyPrefix);
+    for (const prefix of input.acceptedPrefixes ?? []) assertOrganizationKeyPrefix(prefix);
+  } catch (error) {
+    throw new ServerConfigError(`integrations: ${(error as Error).message}`);
+  }
+  return Object.freeze({ ...input });
+}
+
+function createKeyAuthenticator(input: IntegrationsConfig, organizations: UnioraStorage, now: (() => Date) | undefined): OrganizationKeyAuthenticator {
+  return createOrganizationKeyAuthenticator({
+    storage: input.storage,
+    prefixes: [input.keyPrefix, ...(input.acceptedPrefixes ?? [])],
+    ...(input.requiredFeature !== undefined ? { isOrganizationAllowed: (organizationId: string) => organizations.features.isEnabled(organizationId, input.requiredFeature!) } : {}),
+    ...(now ? { now } : {}),
+  });
+}
+
 function resolveWebhooks(input: WebhooksConfig | undefined, storage: UnioraStorage): WebhooksConfig | undefined {
   if (input === undefined) return undefined;
   if (typeof input !== "object" || input === null || !input.storage?.endpoints || !input.storage.deliveries) throw new ServerConfigError("`webhooks.storage` is required.");
-  const known = new Set(["storage", "outbox", "urlPolicy", "run", "concurrency", "timeoutMs", "maxAttempts", "disableAfterFailures", "disableAfterMinutes", "pollIntervalMs", "retainDeliveredDays"]);
+  const known = new Set(["storage", "outbox", "urlPolicy", "run", "integrations", "userAgent", "concurrency", "timeoutMs", "maxAttempts", "disableAfterFailures", "disableAfterMinutes", "pollIntervalMs", "retainDeliveredDays"]);
   for (const key of Object.keys(input)) if (!known.has(key)) throw new ServerConfigError(`webhooks: unknown option "${key}".`);
   if (!input.outbox && !storage.outbox) throw new ServerConfigError("`webhooks` needs an outbox: pass `webhooks.outbox`, or use an organization storage that has one.");
   if (input.urlPolicy?.allowInsecureHttp === true && input.urlPolicy.allowPrivateNetworks === true && process.env.NODE_ENV === "production") {
     throw new ServerConfigError("`webhooks.urlPolicy` allows plain http and private networks together in production: that lets a registered endpoint reach your internal services.");
+  }
+  if (input.integrations !== undefined && (typeof input.integrations !== "object" || input.integrations === null || typeof input.integrations.catalog?.findByType !== "function")) {
+    throw new ServerConfigError("`webhooks.integrations.catalog` is required: pass the event catalog of your integration storage.");
+  }
+  if (input.integrations?.urlPolicy?.allowInsecureHttp === true && input.integrations.urlPolicy.allowPrivateNetworks === true && process.env.NODE_ENV === "production") {
+    throw new ServerConfigError("`webhooks.integrations.urlPolicy` allows plain http and private networks together in production: that lets a customer's endpoint reach your internal services.");
   }
   return Object.freeze({ ...input, outbox: input.outbox ?? storage.outbox });
 }

@@ -2,6 +2,7 @@ import { IconArrowRight, IconBuildingSkyscraper } from "@tabler/icons-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DeleteOrganizationDialog } from "@/components/organizations/delete-organization-dialog";
+import { OrgIntegrationsTab } from "@/components/integrations/org-integrations-tab";
 import { InvitationsTab, type InvitationMailKey } from "@/components/organizations/invitations-tab";
 import { MembersTable } from "@/components/organizations/members-table";
 import { OrgFeaturesList } from "@/components/organizations/org-features-list";
@@ -24,6 +25,7 @@ import {
   getOrgActivityPage,
   getOrgFeaturesPage,
   getOrgHeader,
+  getOrgIntegrationsPage,
   getOrgInvitationsPage,
   getOrgMembersPage,
   getOrgPoliciesPage,
@@ -141,6 +143,9 @@ export default async function OrganizationPage(props: PageProps<"/organizations/
       )}
       {tab === "invitations" && (
         <InvitationsSection organizationId={organization.id} orgPath={orgPath} readOnly={readOnly} after={after} />
+      )}
+      {tab === "integrations" && (
+        <IntegrationsSection organizationId={organization.id} orgPath={orgPath} keysCursor={param(searchParams.kafter)} endpointsCursor={param(searchParams.wafter)} />
       )}
       {tab === "activity" && (
         <ActivitySection organizationId={organization.id} organizationName={organization.name} orgPath={orgPath} after={after} />
@@ -298,6 +303,17 @@ async function InvitationsSection({ organizationId, orgPath, readOnly, after }: 
       readOnly={readOnly}
       inviteConfigured={setup.service !== null}
       mailKey={MAIL_KEYS[setup.mail]}
+    />
+  );
+}
+
+async function IntegrationsSection({ organizationId, orgPath, keysCursor, endpointsCursor }: { organizationId: string; orgPath: string; keysCursor?: string; endpointsCursor?: string }) {
+  const page = await getOrgIntegrationsPage(organizationId, { keysCursor, endpointsCursor });
+  return (
+    <OrgIntegrationsTab
+      page={page}
+      keysNextHref={page.keysNextCursor ? tabHref(orgPath, "integrations", { kafter: page.keysNextCursor, wafter: endpointsCursor }) : null}
+      endpointsNextHref={page.endpointsNextCursor ? tabHref(orgPath, "integrations", { wafter: page.endpointsNextCursor, kafter: keysCursor }) : null}
     />
   );
 }

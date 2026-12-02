@@ -251,7 +251,7 @@ curl -X POST "$UNIORA_URL/v1/organizations/org_acme/delete" -H "Authorization: B
 - What stays: a tombstone (who, when, why, how many rows; never the name or the slug) and the audit trail as `audit` says. Its id is never reused; the slug is free again. Read it with `GET /v1/organizations/:id/deletion`, list tombstones (`state=deleted`, newest first) or deletions in progress (`state=deleting`, for a janitor that repeats their requests) with `GET /v1/organization-deletions`, both needing `organizations:read` on a client with `*`.
 - The actor in the audit log is the API client. If a PERSON must be accountable, delete through the [platform route](#platform-administration) (`POST /v1/platform/organizations/:id/delete`), which needs that operator's own token, a second factor and the permission `platform.organizations.delete`.
 - Errors: `organization_not_found` (404), `organization_confirmation_mismatch` (400), `organization_deletion_invalid` (400), `organization_deletion_conflict` (409, it is already being deleted with the other `audit`), `organization_version_conflict` (412), `organization_deletion_not_found` (404, the read). Behaviour and the choice between `retain` and `erase`: [Deleting an organization](organization-deletion.md).
-- To adopt it: update the packages, run `uniora migrate` (PostgreSQL `0049`, SQLite `0033`), create a client with the scope, and, on PostgreSQL with `erase`, grant `EXECUTE` on `uniora.erase_organization_audit` to the role the server connects as ([Hardening](hardening.md)).
+- To adopt it: update the packages, run `uniora migrate` (PostgreSQL `0052`, SQLite `0036`), create a client with the scope, and, on PostgreSQL with `erase`, grant `EXECUTE` on `uniora.erase_organization_audit` to the role the server connects as ([Hardening](hardening.md)).
 
 ### Profiles: show a person, not an id
 
@@ -484,6 +484,8 @@ sends nothing and a committed one cannot lose its event.
 
 They are managed **only** from the CLI and Studio (**Webhooks**: create, edit, enable/disable, rotate the secret, delete, and see the latest deliveries with a button to send a dead one again), never from an API route: an endpoint receives the events of every organization. Studio registers only public `https` URLs; a receiver on a private network is registered with the CLI and the `urlPolicy` of your config.
 
+**Webhooks of your customers' organizations.** The same dispatcher can also send the events *your application* declares to the endpoints each organization registers for itself (the Owner, through `createOrganizationWebhookService`), and only those of that organization: pass `webhooks: { …, integrations: { catalog: integrations.events } }` to `createUnioraServer` (or `integrations` to `createWebhookDispatcher`), and give it a `userAgent` of your own if you like. Customers' URLs are held to a stricter policy than the operator's (`https`, public hosts, never inherited from `urlPolicy`), each endpoint has a cap of waiting deliveries and takes a fair share of every round. See [Integrations](integrations.md#webhooks-of-an-organization).
+
 ```bash
 uniora webhooks create --url https://hooks.example.com/uniora --events 'membership.*,role.*' --orgs '*'
 #   -> prints the signing secret ONCE (whsec_…); it is not shown again
@@ -562,6 +564,17 @@ and an edit made from a stale copy is refused with `412` and changes nothing:
 const member = await uniora.members.get({ organizationId, membershipId });
 await uniora.members.block({ organizationId, membershipId, reason }, { actor, ifMatch: member.version });
 ```
+
+### API keys and webhooks of your customers' organizations
+
+If your product sells "access by API", the Owner of each organization can create keys for their own systems, with scopes of **your** domain (`invoices:read`). Turn it on with `integrations: { storage, keyPrefix: "acme_live_" }` in `createUnioraServer` (storage: `createPostgresIntegrationStorage(pool)` or the SQLite one; `uniora migrate` first). Your application declares its catalog of scopes and events at start-up with the embedded API (never through HTTP), and then:
+
+- the Owner's screen calls `POST /v1/organizations/:id/api-keys` (and list, read, edit, rotate, revoke) **with the user's own token** in `Uniora-Actor-Token`; an asserted user is refused with `403 actor_token_required`, because these routes hand out secrets;
+- your public API turns the key a customer sent into `{ organizationId, scopes }` with `POST /v1/organization-api-keys/verify` (always `200`; `valid: false` for anything wrong);
+- your backend records the events your customers' webhooks listen to with `POST /v1/organizations/:id/events`.
+- the Owner registers webhook endpoints for those events with `POST /v1/organizations/:id/webhook-endpoints` (and manages them, sends a test and sees the deliveries), again with their own token; this needs `webhooks: { storage, integrations: { catalog } }` too, and answers `501 organization_webhooks_not_configured` without it.
+
+The API client needs the scopes `integrations:read`, `integrations:write`, `organization-keys:verify` and `events:publish` as it uses them (`integrations:read` / `integrations:write` also cover the webhook endpoints). Without `integrations` these routes answer `501 integrations_not_configured`. Requirements, an example for each form of use, the rules that surprise and how to adopt it: [Integrations](integrations.md#over-http-the-uniora-server); every route with executed examples: [the reference](server-api.md#integrations).
 
 ### Invitations end to end
 

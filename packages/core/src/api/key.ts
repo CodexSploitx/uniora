@@ -56,7 +56,7 @@ function crc32(text: string): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function checksumOf(text: string): string {
+export function checksumOf(text: string): string {
   let value = crc32(text);
   let out = "";
   for (let i = 0; i < API_KEY_CHECKSUM_LENGTH; i++) {

@@ -25,6 +25,32 @@ Warm pages of Studio on 5,000,000 memberships (server time, one request each):
 
 Studio never counts the whole table on the request path: it shows "10,000+" (or "1,000+" when the list is filtered) when a count reaches its cap, and refreshes the exact whole-table totals in the background.
 
+### Organization API keys
+
+[Organization keys](integrations.md) measured with **5,000,000 keys** in 5,000 organizations (500,000 active; 1,000 per organization; a scope held by 50,000 keys). Time of the statement itself, `EXPLAIN` checked:
+
+| Operation | SQLite | PostgreSQL | Plan |
+| --- | --- | --- | --- |
+| Authenticate a key (key + organization status) | 0.1 ms | 0.1 ms | two primary-key reads |
+| `search`, first page (50 of an organization) | 0.1 ms | 0.1 ms | covering index `(organization_id, created_at desc, id desc)` |
+| `search`, keyset page with `state: "active"` | 0.3 ms | 6 ms | partial index on active keys of the organization |
+| `search`, keyset page with `state: "inactive"` | same plan (not timed) | 1 ms | the same index, stops at the page; walks the organization's keys, never the table |
+| `countActive` (the cap check at creation) | 5 ms | 1.4 ms | partial index; reads only the organization's active keys, which the cap bounds |
+| Is a scope held by any key? (`unregister`) | 0.1 ms | 0.03–10 ms | junction index (SQLite), GIN index (PostgreSQL) |
+| How many keys hold a scope (`countHoldingScope`) | 2 ms | 270 ms for 50,000 matches | the same indexes; PostgreSQL has to visit each matching key |
+
+### Webhooks of organizations
+
+Measured with **100,000 endpoints** of 20,000 organizations, 20 of the operator, and **5,000,000 deliveries** (250,000 of them waiting, and one endpoint with 1,000 waiting) on PostgreSQL:
+
+| Operation | Time | Plan |
+| --- | --- | --- |
+| The operator's endpoints (`search`, the listing the dispatcher reads) | 0.03 ms | partial index `where organization_id is null`: the 100,000 organization endpoints are never visited |
+| Endpoints of one organization that can receive an event (`listForEvent`) | 0.1 ms | index `(organization_id, id)` |
+| "Does this endpoint already have its maximum of waiting deliveries?" (`count` with `limit`) | 0.01–0.3 ms | partial index of waiting deliveries; it stops at the limit |
+| Claim a batch, oldest first (operator's webhooks, unchanged) | 0.2 ms | |
+| Claim a batch with a fair share per endpoint | 7 ms | the oldest 2,000 due deliveries of enabled endpoints, ranked per endpoint: the cost does not grow with the queue |
+
 ### Deleting an organization
 
 `deleteOrganization` removes members, invitations, teams, grants and (with `audit: "erase"`) outbox events and audit entries in short batches of `batchSize` rows (default 1,000), each with an
@@ -51,8 +77,8 @@ Use `budgetMs` behind a request, and a janitor over `organizationDeletions.searc
 | Engine | Migration | What it does | Cost on 5M memberships |
 | --- | --- | --- | --- |
 | SQLite | `0024_search_indexes` | Trigram FTS5 tables for memberships, organizations and invitations (plus triggers), an index on `(provider, subject)`, and one on `(status, id)` | Roughly a minute to build; the database is locked meanwhile |
-| SQLite | `0033_organization_deletion` | Rebuilds `uniora_audit_logs` without its foreign key (SQLite cannot drop one): every row is copied with its `rowid`, so hashes and anchors are untouched, and the five indexes are recreated | About 12 s for 2,000,000 audit entries; the database is locked meanwhile |
-| PostgreSQL | `0049_organization_deletion` | Drops the audit foreign key, replaces four functions and creates three small tables | Instant: no row is read or rewritten |
+| SQLite | `0036_organization_deletion` | Rebuilds `uniora_audit_logs` without its foreign key (SQLite cannot drop one): every row is copied with its `rowid`, so hashes and anchors are untouched, and the five indexes are recreated | About 12 s for 2,000,000 audit entries; the database is locked meanwhile |
+| PostgreSQL | `0052_organization_deletion` | Drops the audit foreign key, replaces four functions and creates three small tables | Instant: no row is read or rewritten |
 | PostgreSQL | `0039_search_indexes` | `pg_trgm` GIN indexes, an index on `(provider, subject)`, and one on `(status, id)` | A minute or two; `create index` blocks writes to the table meanwhile, so run it in a quiet moment |
 
 PostgreSQL: `pg_trgm` is a trusted extension (PostgreSQL 13+), so the database owner can create it. If your role cannot, the migration still succeeds (search keeps working, just without the trigram indexes) and prints a notice; a superuser then runs `create extension pg_trgm` and the `create index` statements of the migration, which are idempotent.

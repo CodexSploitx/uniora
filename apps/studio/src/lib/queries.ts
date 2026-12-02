@@ -1,13 +1,16 @@
 import "server-only";
 import type { AuditLogEntry, Organization, Policy } from "@uniora/core";
 import { createApiCredentialService } from "@uniora/core";
-import { databaseSchemaExists, getApiCredentialStorage, getPlatformStorage, getStorage, getWebhookStorage } from "@/lib/db";
+import { databaseSchemaExists, getApiCredentialStorage, getPlatformStorage, getIntegrationStorage, getStorage, getWebhookStorage } from "@/lib/db";
 import { countLimit } from "@/lib/limits";
 import { requireSession } from "@/lib/session";
 import { cachedTotal } from "@/lib/totals-cache";
 import type {
+  OrgEndpointRow,
   ActivityItem,
   ApiClientsPage,
+  IntegrationCatalogPage,
+  OrgIntegrationsPage,
   WebhookEndpointRow,
   WebhooksPage,
   FeatureView,
@@ -1328,4 +1331,122 @@ export async function getDeletedOrganizationsPage(options?: { cursor?: string })
     })),
     nextCursor: hasMore && last ? `${last.deletedAt.toISOString()}_${last.id}` : null,
   };
+}
+
+const ORG_KEYS_PAGE_SIZE = 20;
+const ORG_ENDPOINTS_PAGE_SIZE = 20;
+const CATALOG_PAGE_SIZE = 50;
+
+/** A key cursor is `<createdAt ISO>|<id>`: Studio's own, validated on the way back in. */
+function parseKeyCursor(cursor?: string): { createdAt: Date; id: string } | undefined {
+  const clean = cleanCursor(cursor);
+  const at = clean?.indexOf("|") ?? -1;
+  if (!clean || at < 1) return undefined;
+  const createdAt = new Date(clean.slice(0, at));
+  const id = clean.slice(at + 1);
+  return Number.isNaN(createdAt.getTime()) || id === "" ? undefined : { createdAt, id };
+}
+
+const UNAVAILABLE = /no such table|does not exist|no such schema/i;
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "?";
+  }
+}
+
+/** The API keys and the webhook endpoints of ONE organization, read only: never a secret, and a URL only as its host. */
+export async function getOrgIntegrationsPage(organizationId: string, options?: { keysCursor?: string; endpointsCursor?: string }): Promise<OrgIntegrationsPage> {
+  await requireSession();
+  const empty: OrgIntegrationsPage = { available: false, keys: [], keysNextCursor: null, activeKeys: 0, endpoints: [], endpointsNextCursor: null, endpointsTotal: 0 };
+  try {
+    const integrations = getIntegrationStorage();
+    const webhooks = getWebhookStorage();
+    const now = new Date();
+    const [keyRows, activeKeys, endpointRows, endpointsTotal] = await Promise.all([
+      integrations.organizationKeys.search(organizationId, { limit: ORG_KEYS_PAGE_SIZE + 1, now, ...(parseKeyCursor(options?.keysCursor) ? { after: parseKeyCursor(options?.keysCursor)! } : {}) }),
+      integrations.organizationKeys.countActive(organizationId, now),
+      webhooks.endpoints.searchByOrganization(organizationId, { limit: ORG_ENDPOINTS_PAGE_SIZE + 1, ...(cleanCursor(options?.endpointsCursor) ? { after: cleanCursor(options?.endpointsCursor)! } : {}) }),
+      webhooks.endpoints.countByOrganization(organizationId),
+    ]);
+    const keys = splitPage(keyRows, ORG_KEYS_PAGE_SIZE);
+    const endpoints = splitPage(endpointRows, ORG_ENDPOINTS_PAGE_SIZE);
+    const endpointItems = await Promise.all(
+      endpoints.page.map(async (endpoint): Promise<OrgEndpointRow> => {
+        const [pending, dead] = await Promise.all([webhooks.deliveries.count({ endpointId: endpoint.id, status: "pending", limit: 1000 }), webhooks.deliveries.count({ endpointId: endpoint.id, status: "dead", limit: 1000 })]);
+        return {
+          id: endpoint.id,
+          host: hostOf(endpoint.url),
+          ...(endpoint.description !== undefined ? { description: endpoint.description } : {}),
+          events: [...endpoint.events],
+          status: endpoint.status,
+          ...(endpoint.disabledReason !== undefined ? { disabledReason: endpoint.disabledReason } : {}),
+          consecutiveFailures: endpoint.consecutiveFailures,
+          ...(endpoint.lastSuccessAt ? { lastSuccessAt: endpoint.lastSuccessAt.toISOString() } : {}),
+          ...(endpoint.lastFailureAt ? { lastFailureAt: endpoint.lastFailureAt.toISOString() } : {}),
+          createdAt: endpoint.createdAt.toISOString(),
+          pending,
+          dead,
+        };
+      }),
+    );
+    const last = keys.page.at(-1);
+    return {
+      available: true,
+      keys: keys.page.map((key) => ({
+        id: key.id,
+        name: key.name,
+        scopes: [...key.scopes],
+        hint: key.hint,
+        state: key.revokedAt ? "revoked" : key.expiresAt && key.expiresAt.getTime() <= now.getTime() ? "expired" : "active",
+        createdAt: key.createdAt.toISOString(),
+        createdBy: { provider: key.createdBy.provider, subject: key.createdBy.subject },
+        ...(key.expiresAt ? { expiresAt: key.expiresAt.toISOString() } : {}),
+        ...(key.revokedAt ? { revokedAt: key.revokedAt.toISOString() } : {}),
+        ...(key.lastUsedAt ? { lastUsedAt: key.lastUsedAt.toISOString() } : {}),
+      })),
+      keysNextCursor: keys.hasMore && last ? `${last.createdAt.toISOString()}|${last.id}` : null,
+      activeKeys,
+      endpoints: endpointItems,
+      endpointsNextCursor: endpoints.hasMore ? endpoints.page[endpoints.page.length - 1]!.id : null,
+      endpointsTotal,
+    };
+  } catch (error) {
+    if (!(error instanceof Error) || !UNAVAILABLE.test(error.message)) throw error;
+    return empty;
+  }
+}
+
+/** What the application declared: the scopes a key can hold and the events an endpoint can listen to. Read only: it is declared by code, never by a screen. */
+export async function getIntegrationCatalogPage(options?: { scopesCursor?: string; eventsCursor?: string }): Promise<IntegrationCatalogPage> {
+  await requireSession();
+  try {
+    const integrations = getIntegrationStorage();
+    const [scopeRows, eventRows] = await Promise.all([
+      integrations.scopes.search({ limit: CATALOG_PAGE_SIZE + 1, ...(cleanCursor(options?.scopesCursor) ? { after: cleanCursor(options?.scopesCursor)! } : {}) }),
+      integrations.events.search({ limit: CATALOG_PAGE_SIZE + 1, ...(cleanCursor(options?.eventsCursor) ? { after: cleanCursor(options?.eventsCursor)! } : {}) }),
+    ]);
+    const scopes = splitPage(scopeRows, CATALOG_PAGE_SIZE);
+    const events = splitPage(eventRows, CATALOG_PAGE_SIZE);
+    return {
+      available: true,
+      scopes: scopes.page.map((scope) => ({
+        key: scope.key,
+        description: scope.description,
+        ...(scope.group !== undefined ? { group: scope.group } : {}),
+        sensitive: scope.sensitive,
+        implies: [...scope.implies],
+        ...(scope.requiresPermission !== undefined ? { requiresPermission: scope.requiresPermission } : {}),
+        retired: scope.deprecatedAt !== undefined,
+      })),
+      scopesNextCursor: scopes.hasMore ? scopes.page[scopes.page.length - 1]!.key : null,
+      events: events.page.map((event) => ({ type: event.type, description: event.description, ...(event.group !== undefined ? { group: event.group } : {}), retired: event.deprecatedAt !== undefined })),
+      eventsNextCursor: events.hasMore ? events.page[events.page.length - 1]!.type : null,
+    };
+  } catch (error) {
+    if (!(error instanceof Error) || !UNAVAILABLE.test(error.message)) throw error;
+    return { available: false, scopes: [], scopesNextCursor: null, events: [], eventsNextCursor: null };
+  }
 }

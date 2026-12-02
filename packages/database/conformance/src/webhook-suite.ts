@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MAX_WEBHOOK_ENDPOINTS, WebhookError, createWebhookService, generateWebhookSecret } from "@uniora/core";
-import type { Identity, WebhookStorage } from "@uniora/core";
+import type { Identity, UnioraStorage, WebhookStorage } from "@uniora/core";
+import { createOrganizationWithOwner } from "@uniora/core";
 
 const operator: Identity = { provider: "uniora-studio", subject: "local-admin" };
 
@@ -12,6 +13,11 @@ export interface WebhookHarness {
   /** Empties the webhook tables and the audit log. */
   reset(): Promise<void>;
   storage(): WebhookStorage;
+  /**
+   * The organization storage that lives in the same database. Give it to run the tests of the endpoints that belong to an organization
+   * (they need the organization to exist); `reset()` must then also empty the organizations.
+   */
+  organizations?(): UnioraStorage;
   probe?: {
     /** Every text value stored in the webhook tables, joined: used to prove what is (and is not) kept there. */
     dumpWebhookText(): Promise<string>;
@@ -367,5 +373,114 @@ export function defineWebhookConformance(harness: WebhookHarness): void {
         });
       }
     });
+
+    if (harness.organizations) {
+      describe("endpoints of an organization", () => {
+        const owner: Identity = { provider: "auth", subject: "ana" };
+        async function orgs(...ids: string[]) {
+          const organizations = harness.organizations!();
+          for (const id of ids) {
+            await createOrganizationWithOwner(organizations, { organizationId: id, organizationName: id, ownerRoleId: `role-${id}`, membershipId: `m-${id}`, ownerIdentity: owner });
+          }
+        }
+        const orgInput = (id: string, organizationId: string, extra: Record<string, unknown> = {}) =>
+          endpointInput(id, { organizationId, organizations: [organizationId], maxPerOrganization: 10, ...extra });
+
+        it("belongs to one organization, receives only its events and never shows among the operator's endpoints", async () => {
+          await orgs("org-1", "org-2");
+          const { endpoints } = harness.storage();
+          const created = await endpoints.create(orgInput("whe_o1", "org-1"));
+          expect(created).toMatchObject({ id: "whe_o1", organizationId: "org-1", organizations: ["org-1"] });
+          await endpoints.create(endpointInput("whe_op"));
+          expect((await endpoints.findById("whe_o1"))?.organizationId).toBe("org-1");
+          expect((await endpoints.search()).map((e) => e.id)).toEqual(["whe_op"]);
+          expect(await endpoints.count()).toBe(1);
+          expect((await endpoints.searchByOrganization("org-1")).map((e) => e.id)).toEqual(["whe_o1"]);
+          expect(await endpoints.searchByOrganization("org-2")).toEqual([]);
+          expect(await endpoints.countByOrganization("org-1")).toBe(1);
+          expect(await endpoints.countByOrganization("org-1", { status: "disabled" })).toBe(0);
+        });
+
+        it("refuses an organization list that is not exactly its own, and an unknown organization", async () => {
+          await orgs("org-1", "org-2");
+          const { endpoints } = harness.storage();
+          await expect(endpoints.create(orgInput("whe_a", "org-1", { organizations: "*" }))).rejects.toMatchObject({ code: "webhook_organizations_invalid" });
+          await expect(endpoints.create(orgInput("whe_b", "org-1", { organizations: ["org-1", "org-2"] }))).rejects.toMatchObject({ code: "webhook_organizations_invalid" });
+          await expect(endpoints.create(orgInput("whe_c", "org-1", { organizations: ["org-2"] }))).rejects.toMatchObject({ code: "webhook_organizations_invalid" });
+          await expect(endpoints.create(orgInput("whe_d", "org-ghost"))).rejects.toMatchObject({ code: "webhook_organizations_invalid" });
+          await expect(endpoints.create(orgInput("whe_e", "org-1", { maxPerOrganization: 0 }))).rejects.toBeInstanceOf(WebhookError);
+        });
+
+        it("caps the endpoints of each organization on its own, and the operator's cap does not see them", async () => {
+          await orgs("org-1", "org-2");
+          const { endpoints } = harness.storage();
+          await endpoints.create(orgInput("whe_1", "org-1", { maxPerOrganization: 2 }));
+          await endpoints.create(orgInput("whe_2", "org-1", { maxPerOrganization: 2 }));
+          await expect(endpoints.create(orgInput("whe_3", "org-1", { maxPerOrganization: 2 }))).rejects.toMatchObject({ code: "webhook_endpoint_limit" });
+          await expect(endpoints.create(orgInput("whe_4", "org-2", { maxPerOrganization: 2 }))).resolves.toBeDefined();
+          for (let i = 0; i < MAX_WEBHOOK_ENDPOINTS; i += 1) await endpoints.create(endpointInput(`whe_op_${i}`));
+          await expect(endpoints.create(endpointInput("whe_op_over"))).rejects.toMatchObject({ code: "webhook_endpoint_limit" });
+          await expect(endpoints.create(orgInput("whe_5", "org-2", { maxPerOrganization: 2 }))).resolves.toBeDefined();
+        });
+
+        it("holds the cap when creations race for the last slot", async () => {
+          await orgs("org-1");
+          const { endpoints } = harness.storage();
+          const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => endpoints.create(orgInput(`whe_r${i}`, "org-1", { maxPerOrganization: 3 }))));
+          expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+          expect(await endpoints.countByOrganization("org-1")).toBe(3);
+        });
+
+        it("lets the URL and the events change, never the organization", async () => {
+          await orgs("org-1", "org-2");
+          const { endpoints } = harness.storage();
+          await endpoints.create(orgInput("whe_o1", "org-1"));
+          const updated = await endpoints.update("whe_o1", { url: "https://hooks.example.com/new", events: ["invoice.*"] });
+          expect(updated).toMatchObject({ url: "https://hooks.example.com/new", events: ["invoice.*"], organizationId: "org-1", organizations: ["org-1"] });
+          await expect(endpoints.update("whe_o1", { organizations: ["org-2"] })).rejects.toMatchObject({ code: "webhook_organizations_invalid" });
+          await expect(endpoints.update("whe_o1", { organizations: "*" })).rejects.toMatchObject({ code: "webhook_organizations_invalid" });
+        });
+
+        it("lists for an event the enabled endpoints and those switched off for failures, in pages by id", async () => {
+          await orgs("org-1", "org-2");
+          const { endpoints } = harness.storage();
+          for (const id of ["whe_a", "whe_b", "whe_c", "whe_d"]) await endpoints.create(orgInput(id, "org-1"));
+          await endpoints.create(orgInput("whe_x", "org-2"));
+          await endpoints.setStatus("whe_b", "disabled", { reason: "by the owner" });
+          await endpoints.setStatus("whe_c", "disabled", { reason: "too_many_failures" });
+          expect((await endpoints.listForEvent("org-1")).map((e) => e.id)).toEqual(["whe_a", "whe_c", "whe_d"]);
+          const first = await endpoints.listForEvent("org-1", { limit: 2 });
+          expect(first.map((e) => e.id)).toEqual(["whe_a", "whe_c"]);
+          expect((await endpoints.listForEvent("org-1", { limit: 2, after: first[1]!.id })).map((e) => e.id)).toEqual(["whe_d"]);
+          expect(await endpoints.listForEvent("org-3")).toEqual([]);
+        });
+
+        it("claims a fair share of each endpoint, and counts pending deliveries up to a limit", async () => {
+          await orgs("org-1");
+          const { endpoints, deliveries } = harness.storage();
+          await endpoints.create(orgInput("whe_noisy", "org-1"));
+          await endpoints.create(orgInput("whe_quiet", "org-1"));
+          for (let i = 0; i < 8; i += 1) await deliveries.enqueue(delivery("whe_noisy", `n${i}`, { organizationId: "org-1" }));
+          for (let i = 0; i < 2; i += 1) await deliveries.enqueue(delivery("whe_quiet", `q${i}`, { organizationId: "org-1" }));
+          expect(await deliveries.count({ endpointId: "whe_noisy", status: "pending" })).toBe(8);
+          expect(await deliveries.count({ endpointId: "whe_noisy", status: "pending", limit: 5 })).toBe(5);
+          const batch = await deliveries.claim({ now: soon(), limit: 10, perEndpoint: 3 });
+          expect(batch.filter((d) => d.endpointId === "whe_noisy")).toHaveLength(3);
+          expect(batch.filter((d) => d.endpointId === "whe_quiet")).toHaveLength(2);
+          // What was claimed is leased: the next fair claim moves on to the noisy endpoint's next deliveries.
+          const next = await deliveries.claim({ now: soon(), limit: 10, perEndpoint: 3 });
+          expect(next.map((d) => d.eventId)).toEqual(["n3", "n4", "n5"]);
+          await expect(deliveries.claim({ perEndpoint: 0 })).rejects.toBeInstanceOf(WebhookError);
+        });
+
+        it("keeps the plain claim oldest-first when no fair share is asked for", async () => {
+          await orgs("org-1");
+          const { endpoints, deliveries } = harness.storage();
+          await endpoints.create(orgInput("whe_noisy", "org-1"));
+          for (let i = 0; i < 4; i += 1) await deliveries.enqueue(delivery("whe_noisy", `n${i}`, { organizationId: "org-1" }));
+          expect((await deliveries.claim({ now: soon(), limit: 3 })).map((d) => d.eventId)).toEqual(["n0", "n1", "n2"]);
+        });
+      });
+    }
   });
 }

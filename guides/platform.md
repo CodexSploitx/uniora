@@ -66,6 +66,22 @@ await admin.grantSupportAccess({ actor: identity, organizationId, permissions: [
 7. **Support access is for yourself, temporary and narrow.** `grantSupportAccess` opens a support grant whose operator is always the actor (30 days at most, never the Owner role), and needs `platform.support.grant`. Treat that permission as close to "read and write every organization for 30 days": pass `supportGrantablePermissions` to `createPlatformService` to cap the organization keys it can open. When the operator is suspended, removed or loses `platform.support.grant`, their own active grants end at once.
 8. **Step-up.** Pass `stepUp({ actor, operation })` to `createPlatformService` to demand a recent re-authentication (MFA) before any change; it answers `platform_step_up_required` (HTTP 428). Reads are not asked, and neither is anybody who lacks the permission for the operation (they get a plain 403 and your hook never runs).
 9. **Refused abuse leaves a trace.** An escalation, self-change or system-role attempt by somebody who passed the permission gate is recorded as `platform.change_refused`.
+10. **A role that somebody holds cannot be deleted.** `deleteRole` answers `platform_role_in_use` (HTTP `409` over the API) while any platform member holds it, and a system role is never deleted (`platform_role_system`). It is the same code on memory, SQLite and PostgreSQL, including on servers that report the blocking foreign key as `restrict_violation` (SQLSTATE `23001`, PostgreSQL 17 and later) instead of `foreign_key_violation` (`23503`). Take the role off its members first, then delete it:
+
+```ts
+import { PlatformError } from "@uniora/core";
+
+try {
+  await admin.deleteRole({ actor, roleId });
+} catch (error) {
+  if (error instanceof PlatformError && error.code === "platform_role_in_use") {
+    return reply(409, "Remove this role from its members first.");
+  }
+  throw error;
+}
+```
+
+Over HTTP, `DELETE /v1/platform/roles/{roleId}` answers `409 platform_role_in_use` with no database text in the body.
 
 ## Built-in permissions
 

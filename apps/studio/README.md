@@ -19,6 +19,10 @@ The **Invitations** tab of an organization lists invitations (status, roles, exp
 
 Set them in your `.env`; the CLI passes the environment to Studio.
 
+## Why `next` is pinned to an exact version
+
+Studio is published already compiled, and the compiled output only runs on the Next.js release that built it, so `package.json` pins `next` exactly instead of using a range. This was checked on a Studio built with `16.4.6`: it serves its pages on `16.4.6`, `16.4.5` and `16.4.3`, and fails on `16.4.1` and `16.4.0` (`TypeError` in the proxy and 500 on every page), so even patch releases are not interchangeable and a range such as `^16.4.6` could pair the output with a Next it was not built for. A Next security fix therefore reaches you with a new `@uniora/studio` (or `@uniora/cli`) release: upgrade it, do not override `next` yourself.
+
 Studio is an operator tool: run it on your own machine or behind your own access control, never exposed to the internet.
 
 Documentation: [CLI, Studio and configuration guide](https://github.com/CodexSploitx/uniora/blob/main/guides/cli-and-studio.md) and the [full index](https://github.com/CodexSploitx/uniora/blob/main/guides/README.md).

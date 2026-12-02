@@ -7,3 +7,4 @@ export type { OpenSqliteOptions } from "./connection.js";
 export { createSqliteApiCredentialStorage } from "./api-credential-storage.js";
 export { createSqlitePlatformStorage } from "./platform-storage.js";
 export { createSqliteWebhookStorage } from "./webhook-storage.js";
+export { createSqliteIntegrationStorage } from "./integration-storage.js";

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { createTrustedTeamStorage } from "@uniora/core";
 import { defineStorageConformance, type StorageHarness } from "@uniora/storage-conformance";
 import { applyMigrations } from "./migrate.js";
-import { AUDIT_APPEND_ONLY_TRIGGERS_V2, DELETION_RECORD_TRIGGERS, ORGANIZATION_GUARD_TRIGGERS } from "./migrations/0033_organization_deletion.js";
+import { AUDIT_APPEND_ONLY_TRIGGERS_V2, DELETION_RECORD_TRIGGERS, ORGANIZATION_GUARD_TRIGGERS } from "./migrations/0036_organization_deletion.js";
 import { AUDIT_CHECKPOINT_TRIGGERS } from "./migrations/0007_audit_log_retention.js";
 import { createSqliteStorage } from "./storage.js";
 

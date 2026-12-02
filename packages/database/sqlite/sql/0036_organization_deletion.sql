@@ -1,7 +1,7 @@
--- @uniora/sqlite migration 0033_organization_deletion
--- Generated from src/migrations/0033_organization_deletion.ts; do not edit. Regenerate with `pnpm sql:export`.
+-- @uniora/sqlite migration 0036_organization_deletion
+-- Generated from src/migrations/0036_organization_deletion.ts; do not edit. Regenerate with `pnpm sql:export`.
 --
--- Deleting an organization for good (same model as `@uniora/postgres`'s `0049_organization_deletion`).
+-- Deleting an organization for good (same model as `@uniora/postgres`'s `0052_organization_deletion`).
 --
 -- Until now an organization could only be archived: `uniora_audit_logs.organization_id` was a foreign key without cascade on an
 -- append-only, hash-chained table, so the organization row could never go. This migration keeps that table exactly as it was

@@ -1,7 +1,7 @@
 export { createUnioraServer } from "./server.js";
 export type { ListenOptions, RunningServer, UnioraServer } from "./server.js";
 export { DEFAULT_LIMITS, ServerConfigError } from "./config.js";
-export type { InvitationConfig, PlatformConfig, ServerLimits, UnioraServerOptions, WebhooksConfig } from "./config.js";
+export type { IntegrationsConfig, InvitationConfig, PlatformConfig, ServerLimits, UnioraServerOptions, WebhooksConfig } from "./config.js";
 export type { ActorTokenProvider, JwtAlgorithm, VerifiedActor } from "./actor-token.js";
 export { createJsonLogger, silentLogger } from "./logger.js";
 export type { LogEntry, LogLevel, Logger } from "./logger.js";

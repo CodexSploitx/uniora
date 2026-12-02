@@ -1,9 +1,10 @@
 import { beforeEach } from "vitest";
-import { createMemoryApiCredentialStorage, createMemoryStorage, createMemoryWebhookStorage } from "@uniora/core";
-import type { ApiCredentialStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
+import { createMemoryApiCredentialStorage, createMemoryIntegrationStorage, createMemoryStorage, createMemoryWebhookStorage } from "@uniora/core";
+import type { ApiCredentialStorage, IntegrationStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
 import { defineAccessScenarios } from "./access-suite.js";
 import { defineApiCredentialConformance } from "./api-suite.js";
 import { defineOrganizationDeletionConformance } from "./deletion-suite.js";
+import { defineIntegrationConformance } from "./integration-suite.js";
 import { defineWebhookConformance } from "./webhook-suite.js";
 
 let storage: UnioraStorage;
@@ -28,14 +29,17 @@ defineApiCredentialConformance({
 });
 
 let webhookStorage: WebhookStorage;
+let webhookOrganizations: UnioraStorage;
 defineWebhookConformance({
   name: "memory",
   async setup() {},
   async teardown() {},
   async reset() {
-    webhookStorage = createMemoryWebhookStorage();
+    webhookOrganizations = createMemoryStorage();
+    webhookStorage = createMemoryWebhookStorage({ organizations: webhookOrganizations.organizations });
   },
   storage: () => webhookStorage,
+  organizations: () => webhookOrganizations,
   probe: {
     async dumpWebhookText() {
       // The in-memory backend keeps the secret next to the endpoint; there is no table to dump, so the secret is read through the worker's door.
@@ -43,4 +47,18 @@ defineWebhookConformance({
       return (await webhookStorage.endpoints.signingSecrets(endpoint!.id)).join("\n");
     },
   },
+});
+
+let integrationOrganizations: UnioraStorage;
+let integrationStorage: IntegrationStorage;
+defineIntegrationConformance({
+  name: "memory",
+  async setup() {},
+  async teardown() {},
+  async reset() {
+    integrationOrganizations = createMemoryStorage();
+    integrationStorage = createMemoryIntegrationStorage({ auditLogs: integrationOrganizations.auditLogs, organizations: integrationOrganizations.organizations });
+  },
+  organizations: () => integrationOrganizations,
+  integration: () => integrationStorage,
 });

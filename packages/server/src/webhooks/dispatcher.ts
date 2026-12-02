@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { endpointWants, signWebhook, webhookBackoffMs, webhookBody } from "@uniora/core";
-import type { OutboxEvent, OutboxRepository, WebhookDelivery, WebhookEndpoint, WebhookStorage, WebhookUrlPolicy } from "@uniora/core";
+import { MAX_ORGANIZATION_WEBHOOK_PENDING, WEBHOOK_FAIR_SHARE, endpointWants, signWebhook, webhookBackoffMs, webhookBody } from "@uniora/core";
+import type { EventCatalogRepository, OutboxEvent, OutboxRepository, WebhookDelivery, WebhookEndpoint, WebhookStorage, WebhookUrlPolicy } from "@uniora/core";
 import type { Logger } from "../logger.js";
 import { sendWebhook } from "./send.js";
 import type { SendWebhookInput, SendWebhookResult } from "./send.js";
@@ -12,6 +12,27 @@ export interface WebhookDispatcherOptions {
   outbox: OutboxRepository;
   /** `allowInsecureHttp` / `allowPrivateNetworks` for development receivers. Never both on in production. */
   urlPolicy?: WebhookUrlPolicy;
+  /**
+   * Turns on the webhooks of ORGANIZATIONS (see `createOrganizationWebhookService`): an event that carries an `organizationId` and whose type
+   * your application declared in its catalog is also sent to the endpoints of THAT organization that subscribed, and never to another's.
+   * Events of UNIORA itself (`member.blocked`...) reach an organization only if you registered them in your catalog on purpose.
+   */
+  integrations?: {
+    /** Your application's event catalog: `integrationStorage.events`. */
+    catalog: Pick<EventCatalogRepository, "findByType">;
+    /**
+     * Which URLs an organization's endpoints may point to, checked again at every send. Defaults to the safe one (`https`, public hosts).
+     * The `urlPolicy` above is the OPERATOR's and is never applied to an organization: a private network allowed for your own receivers
+     * is not allowed to a customer.
+     */
+    urlPolicy?: WebhookUrlPolicy;
+    /** Deliveries one endpoint may have waiting. Past it nothing more is queued for it and it is switched off (`too_many_pending`). Default 1000. */
+    maxPendingPerEndpoint?: number;
+    /** Deliveries of one endpoint handed out per claim, so a slow receiver does not take the whole batch. Default 5. */
+    fairShare?: number;
+  };
+  /** What the `user-agent` of every delivery says. Default `uniora-webhooks/1`; make it your product's (`acme-webhooks/1`). */
+  userAgent?: string;
   logger?: Logger;
   now?: () => Date;
   /** Deliveries in flight at once. Default 10, at most 50. */
@@ -50,7 +71,7 @@ export interface WebhookDispatcher {
   sendTest(endpointId: string): Promise<SendWebhookResult | null>;
 }
 
-const SUCCESS_HEADERS = "uniora-webhooks/1";
+const DEFAULT_USER_AGENT = "uniora-webhooks/1";
 const SAFE_HEADER_ID = /^[\x21-\x7e]{1,200}$/;
 const HOUR_MS = 3_600_000;
 
@@ -72,6 +93,13 @@ export function createWebhookDispatcher(options: WebhookDispatcherOptions): Webh
   const disableAfterMs = bounded("disableAfterMinutes", options.disableAfterMinutes, 60, 0, 10_080) * 60_000;
   const pollIntervalMs = bounded("pollIntervalMs", options.pollIntervalMs, 1000, 10, 60_000);
   const retainMs = bounded("retainDeliveredDays", options.retainDeliveredDays, 7, 1, 365) * 24 * HOUR_MS;
+  const userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
+  if (!/^[\x21-\x7e][\x20-\x7e]{0,99}$/.test(userAgent)) throw new RangeError("webhooks.userAgent must be 1 to 100 printable ASCII characters.");
+  const integrations = options.integrations;
+  const maxPending = bounded("integrations.maxPendingPerEndpoint", integrations?.maxPendingPerEndpoint, MAX_ORGANIZATION_WEBHOOK_PENDING, 1, 100_000);
+  const fairShare = bounded("integrations.fairShare", integrations?.fairShare, WEBHOOK_FAIR_SHARE, 1, 100);
+  /** What the application declared, remembered briefly: an event type registered or retired is noticed within a minute. */
+  const declared = new Map<string, { known: boolean; until: number }>();
   const FAN_OUT_BATCH = 50;
   /** Events kept for an endpoint that switched itself off, waiting for the operator: more than this and they are not queued. */
   const MAX_QUEUED_FOR_PAUSED = 5000;
@@ -122,6 +150,46 @@ export function createWebhookDispatcher(options: WebhookDispatcherOptions): Webh
         payload: event.payload,
       });
     }
+    if (integrations && event.organizationId !== undefined && (await isDeclared(event.type))) await fanOutToOrganization(event, event.organizationId);
+  }
+
+  async function isDeclared(type: string): Promise<boolean> {
+    const cached = declared.get(type);
+    if (cached && cached.until > now().getTime()) return cached.known;
+    const known = (await integrations!.catalog.findByType(type)) !== null;
+    if (declared.size >= 1000) declared.clear();
+    declared.set(type, { known, until: now().getTime() + 60_000 });
+    return known;
+  }
+
+  /** The endpoints of the event's organization, a page at a time: an organization is never assumed to have few. */
+  async function fanOutToOrganization(event: OutboxEvent, organizationId: string): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await webhooks.endpoints.listForEvent(organizationId, { limit: 100, ...(after !== undefined ? { after } : {}) });
+      for (const endpoint of page) {
+        if (!endpointWants(endpoint, event)) continue;
+        // `limit` stops the count at the cap: the answer "at least the cap" costs a page of work however many wait.
+        if ((await webhooks.deliveries.count({ endpointId: endpoint.id, status: "pending", limit: maxPending })) >= maxPending) {
+          if (endpoint.status === "enabled") {
+            await webhooks.endpoints.setStatus(endpoint.id, "disabled", { reason: "too_many_pending" });
+            log({ level: "warn", msg: "webhook endpoint of an organization disabled: too many deliveries waiting", endpointId: endpoint.id, organizationId });
+          }
+          continue;
+        }
+        await webhooks.deliveries.enqueue({
+          id: `${endpoint.id}:${event.id}`,
+          endpointId: endpoint.id,
+          eventId: event.id,
+          eventType: event.type,
+          organizationId,
+          eventCreatedAt: event.createdAt,
+          payload: event.payload,
+        });
+      }
+      if (page.length < 100) return;
+      after = page[page.length - 1]!.id;
+    }
   }
 
   async function attempt(delivery: WebhookDelivery, endpoint: WebhookEndpoint): Promise<SendWebhookResult> {
@@ -135,10 +203,11 @@ export function createWebhookDispatcher(options: WebhookDispatcherOptions): Webh
       url: endpoint.url,
       body,
       timeoutMs,
-      ...(options.urlPolicy ? { policy: options.urlPolicy } : {}),
+      // An organization's endpoint is checked against ITS policy, never the operator's.
+      ...(endpoint.organizationId !== undefined ? { policy: integrations?.urlPolicy ?? {} } : options.urlPolicy ? { policy: options.urlPolicy } : {}),
       headers: {
         "content-type": "application/json",
-        "user-agent": SUCCESS_HEADERS,
+        "user-agent": userAgent,
         "webhook-id": headerId,
         "webhook-timestamp": String(timestamp),
         "webhook-signature": signWebhook(secrets, headerId, timestamp, body),
@@ -187,7 +256,7 @@ export function createWebhookDispatcher(options: WebhookDispatcherOptions): Webh
   async function deliverDue(): Promise<{ delivered: number; failed: number }> {
     // The lease covers the slowest batch: every worker may run `CLAIM_BATCH / concurrency` attempts one after the other.
     const lease = Math.min(3600, Math.ceil(CLAIM_BATCH / concurrency) * (Math.ceil(timeoutMs / 1000) + 2) + 30);
-    const due = await webhooks.deliveries.claim({ limit: CLAIM_BATCH, leaseSeconds: lease, now: now() });
+    const due = await webhooks.deliveries.claim({ limit: CLAIM_BATCH, leaseSeconds: lease, now: now(), ...(integrations ? { perEndpoint: fairShare } : {}) });
     if (due.length === 0) return { delivered: 0, failed: 0 };
     const endpoints = new Map<string, WebhookEndpoint | null>();
     let delivered = 0;

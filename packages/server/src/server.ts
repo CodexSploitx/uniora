@@ -173,6 +173,8 @@ export function createUnioraServer(options: UnioraServerOptions): UnioraServer {
         logger: log,
         now: config.now,
         ...(config.webhooks.urlPolicy ? { urlPolicy: config.webhooks.urlPolicy } : {}),
+        ...(config.webhooks.integrations ? { integrations: config.webhooks.integrations } : {}),
+        ...(config.webhooks.userAgent !== undefined ? { userAgent: config.webhooks.userAgent } : {}),
         ...(config.webhooks.concurrency !== undefined ? { concurrency: config.webhooks.concurrency } : {}),
         ...(config.webhooks.timeoutMs !== undefined ? { timeoutMs: config.webhooks.timeoutMs } : {}),
         ...(config.webhooks.maxAttempts !== undefined ? { maxAttempts: config.webhooks.maxAttempts } : {}),
@@ -355,7 +357,7 @@ export function createUnioraServer(options: UnioraServerOptions): UnioraServer {
         // Never the key alone and never an asserted operator.
         throw new ApiError(403, "actor_token_required");
       } else if (route.delegated) {
-        if (config.requireVerifiedActors) throw new ApiError(403, "actor_token_required");
+        if (config.requireVerifiedActors || route.verifiedActorOnly) throw new ApiError(403, "actor_token_required");
         if (!principal.client.scopes.includes("actor:assert")) {
           log({ level: "warn", msg: "scope refused", requestId, route: route.id, clientId: principal.client.id, scope: "actor:assert" });
           throw errors.forbidden();

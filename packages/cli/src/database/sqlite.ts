@@ -6,6 +6,7 @@ import {
   createSqliteApiCredentialStorage,
   createSqlitePlatformStorage,
   createSqliteStorage,
+  createSqliteIntegrationStorage,
   createSqliteWebhookStorage,
   getMigrationStatus,
   listMigrationIds,
@@ -157,6 +158,7 @@ export function createSqliteDriver(url: string, cwd: string, intent: DatabaseInt
     storage: () => createSqliteStorage(requireDatabase()),
     platformStorage: () => createSqlitePlatformStorage(requireDatabase()),
     webhookStorage: () => createSqliteWebhookStorage(requireDatabase()),
+    integrationStorage: () => createSqliteIntegrationStorage(requireDatabase()),
 
     async close() {
       db?.close();

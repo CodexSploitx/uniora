@@ -221,7 +221,7 @@ export { generateInvitationToken, hashInvitationToken, INVITATION_TOKEN_PREFIX }
 
 export type { UnioraStorage, UnioraTransaction } from "./storage/types.js";
 export { createMemoryStorage } from "./storage/memory.js";
-export { createAuditContextStorage, createPlatformAuditContext } from "./storage/audit-context.js";
+export { createAuditContextStorage, createIntegrationAuditContext, createPlatformAuditContext, createWebhookAuditContext } from "./storage/audit-context.js";
 export { createAuditedStorage, type AuditedStorageOptions } from "./storage/audited.js";
 
 export type {
@@ -599,8 +599,14 @@ export type {
   WebhookTransaction,
 } from "./webhook/repository.js";
 export {
+  DEFAULT_MAX_ORGANIZATION_WEBHOOK_ENDPOINTS,
+  MAX_ORGANIZATION_WEBHOOK_ENDPOINTS_CAP,
+  MAX_ORGANIZATION_WEBHOOK_PENDING,
   MAX_WEBHOOK_ENDPOINTS,
   MAX_WEBHOOK_SECRET_GRACE_SECONDS,
+  WEBHOOK_FAIR_SHARE,
+  assertWebhookOrganizationsChangeable,
+  clampWebhookEndpointPage,
   assertValidCreateWebhookEndpoint,
   assertValidUpdateWebhookEndpoint,
   assertWebhookDelivery,
@@ -623,3 +629,79 @@ export { createMemoryWebhookStorage } from "./webhook/memory.js";
 export type { MemoryWebhookStorageOptions } from "./webhook/memory.js";
 export { createWebhookService } from "./webhook/service.js";
 export type { CreatedWebhookEndpoint, WebhookService, WebhookServiceOptions } from "./webhook/service.js";
+
+// Integrations: the application's own scopes and events, and the API keys of each organization.
+export { IntegrationError } from "./integration/errors.js";
+export type { IntegrationErrorCode } from "./integration/errors.js";
+export {
+  MAX_INTEGRATION_EVENTS,
+  MAX_INTEGRATION_SCOPES,
+  assertEventType,
+  assertScopeKey,
+  assertValidRegisterEvent,
+  assertValidRegisterScope,
+  assertValidScopeImplications,
+  clampCatalogPage,
+  isEventType,
+  isScopeKey,
+  scopesImplying,
+} from "./integration/catalog.js";
+export type {
+  EventCatalogRepository,
+  EventDefinition,
+  RegisterEventInput,
+  RegisterScopeInput,
+  ScopeCatalogRepository,
+  ScopeDefinition,
+  SearchEventsOptions,
+  SearchScopesOptions,
+} from "./integration/catalog.js";
+export {
+  ORGANIZATION_KEY_PREFIX_PATTERN,
+  assertOrganizationKeyPrefix,
+  generateOrganizationKey,
+  parseOrganizationKey,
+} from "./integration/key.js";
+export type { GeneratedOrganizationKey, ParsedOrganizationKey } from "./integration/key.js";
+export { isOrganizationKeyActive } from "./integration/types.js";
+export type { OrganizationKey, OrganizationKeyAuthRecord, OrganizationKeyPrincipal, OrganizationKeyRecord } from "./integration/types.js";
+export {
+  DEFAULT_MAX_ACTIVE_ORGANIZATION_KEYS,
+  MAX_ORGANIZATION_KEY_GRACE_SECONDS,
+  MAX_ORGANIZATION_KEY_LIFETIME_MS,
+  MAX_ORGANIZATION_KEYS_CAP,
+  assertIntegrationId,
+  assertIntegrationIdentity,
+  assertValidCreateOrganizationKey,
+  assertValidUpdateOrganizationKey,
+  clampOrganizationKeyPage,
+} from "./integration/repository.js";
+export type {
+  CreateOrganizationKeyInput,
+  IntegrationStorage,
+  IntegrationTransaction,
+  OrganizationKeyCursor,
+  OrganizationKeyRepository,
+  SearchOrganizationKeysOptions,
+  UpdateOrganizationKeyInput,
+} from "./integration/repository.js";
+export { createMemoryIntegrationStorage } from "./integration/memory.js";
+export type { MemoryIntegrationStorageOptions } from "./integration/memory.js";
+export { ORGANIZATION_KEY_TOUCH_INTERVAL_MS, SCOPE_GRAPH_TTL_MS, createOrganizationKeyAuthenticator, expandScopes } from "./integration/authenticate.js";
+export type { OrganizationKeyAuthenticator, OrganizationKeyAuthenticatorOptions } from "./integration/authenticate.js";
+export { createOrganizationKeyLimiter, effectiveRate } from "./integration/limiter.js";
+export type { OrganizationKeyLimiter, OrganizationKeyLimiterOptions, RateDecision, RateSetting } from "./integration/limiter.js";
+export { INTEGRATION_PERMISSIONS, registerIntegrationPermissions } from "./integration/permissions.js";
+export type { IntegrationPermissionKeys } from "./integration/permissions.js";
+export { createIntegrationService, organizationKeyCursor } from "./integration/service.js";
+export { createOrganizationWebhookService, publishOrganizationEvent } from "./integration/webhooks.js";
+export type { CreatedOrganizationWebhookEndpoint, OrganizationWebhookService, OrganizationWebhookServiceOptions } from "./integration/webhooks.js";
+export type {
+  CreateOrganizationKeyCommand,
+  CreatedOrganizationKey,
+  IntegrationActor,
+  IntegrationService,
+  IntegrationServiceOptions,
+  RotatedOrganizationKey,
+  UpdateOrganizationKeyCommand,
+} from "./integration/service.js";

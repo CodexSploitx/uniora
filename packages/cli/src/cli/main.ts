@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { runCheck } from "../commands/check.js";
 import { runDoctor } from "../commands/doctor.js";
 import { runInit } from "../commands/init.js";
+import { INTEGRATIONS_SPEC, integrationsOptionsFromFlags, runIntegrations } from "../commands/integrations.js";
 import { runMigrate } from "../commands/migrate.js";
 import { runPlatform } from "../commands/platform.js";
 import { runServer, SERVER_SPEC, serverOptionsFromFlags } from "../commands/server.js";
@@ -76,6 +77,15 @@ const COMMANDS: Record<string, CommandDef> = {
                 Levanta la API (127.0.0.1:8787 por defecto). Fuera de loopback exige TLS o un proxy TLS declarado.`,
     spec: SERVER_SPEC,
     positionals: 3,
+  },
+  integrations: {
+    summary: "El catálogo de tu aplicación (scopes y eventos) para las claves y webhooks de las organizaciones de tus clientes",
+    usage: "uniora integrations <sync <archivo.json> [--retire-missing] | list> [--config <ruta>] [--env <nombre>] [--json]",
+    details: `  sync <archivo>    Declara los scopes y eventos del archivo ({ "scopes": [...], "events": [...] }) y registra los permisos api_keys.* y webhooks.*. Idempotente: córrelo en cada despliegue
+  --retire-missing  Retira (nunca borra) lo que el archivo ya no declara: no se puede dar de nuevo; las claves que lo tengan lo conservan
+  list              Muestra el catálogo`,
+    spec: INTEGRATIONS_SPEC,
+    positionals: 2,
   },
   webhooks: {
     summary: "Webhooks: a dónde manda UNIORA los eventos (firmados, con reintentos) y el worker que los envía",
@@ -190,6 +200,9 @@ export async function runCli(argv: readonly string[], cwd: string = process.cwd(
         return;
       case "server":
         await runServer(positionals, cwd, serverOptionsFromFlags(flags, commonFromFlags(flags)));
+        return;
+      case "integrations":
+        await runIntegrations(positionals, cwd, integrationsOptionsFromFlags(flags, commonFromFlags(flags)));
         return;
       case "webhooks":
         await runWebhooks(positionals, cwd, webhooksOptionsFromFlags(flags, commonFromFlags(flags)));

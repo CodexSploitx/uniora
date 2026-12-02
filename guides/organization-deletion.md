@@ -49,7 +49,8 @@ The server works for a part of its request time limit per call, so a large organ
 ## What is removed and what stays
 
 Removed: the organization row, its members and their roles, invitations, teams and their memberships, roles, policies, features,
-entitlements, support grants and the organization's outbox events (with `erase`).
+entitlements, support grants, the organization's own [API keys and webhook endpoints](integrations.md) (with the deliveries of those endpoints) and the organization's outbox events (with `erase`).
+The keys and endpoints go with the organization row in the final transaction (they hang from it by foreign key): in PostgreSQL, an organization whose endpoints had 1,000,000 deliveries took about 1 s there, locking only its own rows.
 
 Stays:
 
@@ -58,8 +59,7 @@ Stays:
 - **The id is retired**: it can never be used for a new organization (`organization_id_retired`), so a late request, an old token or a stale
   event can never land in somebody else's organization. The slug is free again.
 - **The audit trail**, according to `audit` (next section).
-- What UNIORA does not own: identity profiles and links are global (a person can belong to other organizations), webhook delivery history lives in
-  its own schema and API-client allowlists may still mention the id. Clean those in your own code if your rules require it.
+- What UNIORA does not own: identity profiles and links are global (a person can belong to other organizations), the operator's webhook endpoints (and the deliveries they already made about this organization's events) and API-client allowlists may still mention the id. Clean those in your own code if your rules require it.
 
 ## What happens to the audit trail: `retain` or `erase`
 

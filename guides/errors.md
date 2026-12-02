@@ -17,7 +17,7 @@ try {
 ```
 
 Each area has its own class, all subclasses of `UnioraError`: `OrganizationError`, `MembershipError`, `RoleError`, `PermissionError`, `FeatureError`,
-`IdentityLinkError`, `InvitationError`, `AuditLogError`, `OutboxError`, `EntitlementError`, `SupportGrantError`, `TeamError`. Across a framework boundary (Next.js can load a module twice)
+`IdentityLinkError`, `InvitationError`, `AuditLogError`, `OutboxError`, `EntitlementError`, `SupportGrantError`, `TeamError`, `PlatformError`, `IntegrationError`. Across a framework boundary (Next.js can load a module twice)
 compare `error.name` or `error.code` instead of `instanceof`.
 
 Errors that are not `UnioraError`: `AuthorizationDeniedError` (`@uniora/next`, thrown by `assertCan`/`assertAccess`), `SmtpConfigError` (`@uniora/mailer-smtp`), `MigrationError`
@@ -130,6 +130,12 @@ The code is `invitation_` plus the reason (`InvitationError.reason`):
 `team_not_found` (also for a team of another organization), `team_exists`, `team_slug_taken`, `team_external_id_taken`, `team_name_invalid`, `team_slug_invalid`, `team_external_id_invalid`, `team_data_invalid`, `team_organization_unknown`, `team_update_empty`, `team_archived`, `team_not_archived`, `team_version_conflict`, `team_invalid`, `team_parent_invalid` (missing, archived or foreign parent), `team_cycle`, `team_too_deep` (more than 8 levels), `team_has_children` (archiving a team with active sub-teams or deleting one with any).
 Team memberships: `team_membership_not_found`, `team_membership_exists`, `team_membership_invalid`, `team_membership_transition_invalid`, `team_membership_version_conflict`, `team_member_unknown` (the organization membership does not exist in that organization), `team_role_invalid`, `team_role_owner_protected`, `team_accept_forbidden`, `team_forbidden` (the team service refused the actor), `team_authorization_required` (a team write reached the storage without a valid `TeamAuthorization`).
 
+### Platform
+
+`PlatformError`s, raised by `createPlatformService` and by the platform storages (see [Platform administrators](./platform.md)): `platform_invalid`, `platform_forbidden`, `platform_step_up_required`, `platform_authorization_required`, `platform_already_initialized`, `platform_not_initialized`, `platform_permission_invalid`, `platform_role_invalid`, `platform_role_exists`, `platform_role_not_found`, `platform_role_system` (a system role cannot be changed or deleted), `platform_role_in_use` (deleting a role that a platform member still holds), `platform_member_invalid`, `platform_member_exists`, `platform_member_not_found`, `platform_grant_not_found`, `platform_organization_not_found`, `platform_last_admin`, `platform_self_change`, `platform_escalation`, `platform_version_conflict`, `platform_support_unavailable`.
+
+`platformErrorToHttp` maps the conflicts (`platform_role_exists`, `platform_member_exists`, `platform_role_in_use`, `platform_version_conflict`, `platform_last_admin`, `platform_already_initialized`) to `409`, the unknown ones to `404`, the refusals (`platform_forbidden`, `platform_escalation`, `platform_self_change`, `platform_role_system`) to a plain `403`, `platform_step_up_required` to `428`, and the wiring errors (`platform_authorization_required`, `platform_support_unavailable`, `platform_not_initialized`) to `500`; anything that is not a `PlatformError` returns `null` and is a real failure to let propagate. A refusal of the same rule is the same `code` on memory, SQLite and PostgreSQL: the storages translate what the database reports (a trigger, or a foreign key that stopped the delete) and never let the driver's own error, with its table and constraint names, reach the caller.
+
 ### Access (who may change whom)
 
 Raised by `createAccessAdminService` and by the invitation service when `access` is on (see [Access administration](./access-admin.md)). All are `AccessError`s.
@@ -149,3 +155,29 @@ The rule refusals (`access_self_change`, `access_escalation`, `access_target_str
 
 `engine.can` and `engine.access.check` **return `false`**; they don't throw. A malformed key, unknown organization, missing membership or a database
 hiccup in your own code can't be confused with "allowed". The framework helpers turn `false` into `403` (Express, `authorizeRoute`) or `AuthorizationDeniedError` (`assertCan`).
+
+### Integrations
+
+`IntegrationError`, from [Integrations](integrations.md).
+
+| Code | When |
+| --- | --- |
+| `integration_invalid` | Malformed input (a name, a description, a key prefix, a `requiresPermission`, an id). |
+| `integration_forbidden` | The actor does not hold `api_keys.manage` / `api_keys.read` in that organization, or is not an active member of an active one. |
+| `integration_feature_disabled` | The organization lacks the function `requiredFeature` names: nothing is created, rotated or widened. |
+| `integration_organization_not_found` | The storage has no such organization. |
+| `integration_scope_invalid` / `integration_event_invalid` / `integration_group_invalid` | A scope (`resource:action`), event type (`a.b`) or group has the wrong shape. |
+| `integration_implication_invalid` | A scope implies one that is not registered, itself, a cycle, or the chain is too deep or too long. |
+| `integration_catalog_limit` | More than 1000 scopes or 1000 events. |
+| `integration_scope_unknown` / `integration_event_unknown` | The scope or event is not in the catalog. |
+| `integration_scope_deprecated` | The scope is retired and cannot be given again. |
+| `integration_scope_not_grantable` | The scope needs a permission the actor does not hold (the ceiling). |
+| `integration_in_use` / `integration_has_dependents` | Something still holds, or implies, what you tried to remove. |
+| `event_exists` (HTTP `409`) | `POST /v1/organizations/:id/events` with an `id` that was already recorded: nothing is sent twice. |
+| `integrations_not_configured` (HTTP `501`) | The server runs without `integrations`. |
+| `organization_webhooks_not_configured` (HTTP `501`) | The server has `integrations` but not `webhooks.integrations`, so the webhook endpoints of organizations are off. |
+| `actor_token_required` (HTTP `403`) | The key routes need the user's own token in `Uniora-Actor-Token`; an asserted user is never enough. |
+| `organization_key_invalid` | Bad scopes (none, more than 50), rate, expiry or grace, a revoked or expired key that cannot be changed or rotated. |
+| `organization_key_not_found` | No such key in that organization (a key of another organization answers the same). |
+| `organization_key_limit` | The organization already holds its maximum of active keys. |
+| `organization_key_version_conflict` | `expectedVersion` is stale: read the key again and retry. |

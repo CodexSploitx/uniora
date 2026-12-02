@@ -1,4 +1,4 @@
-import type { ApiCredentialStorage, PlatformStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
+import type { ApiCredentialStorage, IntegrationStorage, PlatformStorage, UnioraStorage, WebhookStorage } from "@uniora/core";
 import type { CheckResult } from "../cli/output.js";
 import type { UnioraDatabaseConfig } from "../config/types.js";
 
@@ -76,6 +76,8 @@ export interface DatabaseDriver {
   platformStorage(): PlatformStorage;
   /** Endpoints de webhooks y sus entregas (los secretos de firma viven aquí). Las tablas deben estar migradas. */
   webhookStorage(): WebhookStorage;
+  /** El catálogo de tu aplicación (scopes y eventos) y las claves de API de las organizaciones. Las tablas deben estar migradas. */
+  integrationStorage(): IntegrationStorage;
   close(): Promise<void>;
 }
 

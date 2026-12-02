@@ -1,5 +1,5 @@
 /**
- * Deleting an organization for good (same model as `@uniora/sqlite`'s `0033_organization_deletion`).
+ * Deleting an organization for good (same model as `@uniora/sqlite`'s `0036_organization_deletion`).
  *
  * Until now an organization could only be archived: `uniora.audit_logs.organization_id` was a foreign key without cascade on
  * an append-only, hash-chained table (migrations 0002, 0014, 0017, 0022), so `delete from uniora.organizations` always failed.
@@ -18,7 +18,7 @@
  *   organizations: a row can only be deleted while its deletion is in progress, its status cannot change then, and the id of a
  *   deleted organization is never reused.
  */
-export const MIGRATION_0049_ORGANIZATION_DELETION = `
+export const MIGRATION_0052_ORGANIZATION_DELETION = `
 alter table uniora.audit_logs drop constraint if exists audit_logs_organization_id_fkey;
 
 create or replace function uniora.append_only_guard() returns trigger

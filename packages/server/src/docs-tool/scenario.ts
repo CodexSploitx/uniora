@@ -191,6 +191,45 @@ export const STEPS: readonly Step[] = [
 
   step("members.remove", "Remove a member from the organization", (c) => ({ organizationId: ORG, membershipId: c.last("invitations.accept").membershipId }), 200, as("mgr")),
 
+  // Integrations: the keys and events of the organizations of YOUR application. The catalog is declared by the application itself, never through the API.
+  step("integrations.scopes.list", "The scopes your application declared", { limit: 10 }),
+  step("integrations.events.list", "The events your application declared", { limit: 10 }),
+  step("organizationKeys.create", "The Owner gives their accounting software a key", { organizationId: ORG, name: "Accounting export", scopes: ["invoices:write"] }, 201, { ...verified("owner"), save: "orgKey" }),
+  step("organizationKeys.create", "A user who only asserts who they are is refused: this route needs their own token", { organizationId: ORG, name: "Forged", scopes: ["invoices:read"] }, 403, as("owner")),
+  step("organizationKeys.create", "Someone without the permission gets a plain forbidden", { organizationId: ORG, name: "Not mine", scopes: ["invoices:read"] }, 403, verified("mgr")),
+  step("organizationKeys.create", "A scope that is not in your catalog is refused", { organizationId: ORG, name: "Payroll", scopes: ["payroll:read"] }, 404, verified("owner")),
+  step("organizationKeys.list", "The keys of the organization (never the secret)", { organizationId: ORG, limit: 10 }, 200, verified("owner")),
+  step("organizationKeys.get", "One key", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id }), 200, verified("owner")),
+  step("organizationKeys.update", "Narrow it, if it is still at the version we saw", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id, name: "Accounting (read only)", scopes: ["invoices:read"] }), 200, {
+    ...verified("owner"),
+    ifMatch: (c) => c.saved("orgKey").key.version,
+  }),
+  step("organizationKeys.verify", "Your API checks the key a customer sent", (c) => ({ key: c.saved("orgKey").token })),
+  step("organizationKeys.verify", "A wrong key is only `valid: false`, whatever is wrong", { key: "acme_live_notAKeyOfAnyone" }),
+  step("organizationKeys.rotate", "Replace it; the old one works for a while longer", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id, graceSeconds: 3600 }), 201, verified("owner")),
+  step("organizationKeys.revoke", "Revoke it", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id }), 200, verified("owner")),
+  step("organizationKeys.verify", "A revoked key stops working at once", (c) => ({ key: c.saved("orgKey").token })),
+  step("events.publish", "Record an event of your application for an organization", { organizationId: ORG, type: "invoice.paid", id: "evt_inv_1001", payload: { invoiceId: "inv_1001", amount: 1200 } }, 201),
+  step("events.publish", "The same id again: nothing is sent twice", { organizationId: ORG, type: "invoice.paid", id: "evt_inv_1001" }, 409),
+  step("events.publish", "An event type that is not in your catalog is refused", { organizationId: ORG, type: "invoice.deleted" }, 404),
+
+  step("webhookEndpoints.create", "The Owner registers where their system wants to hear about invoices", { organizationId: ORG, url: "https://hooks.customer.example.com/acme", events: ["invoice.*"], description: "Accounting system" }, 201, { ...verified("owner"), save: "endpoint" }),
+  step("webhookEndpoints.create", "Plain http is refused (a customer's URL must be https and public)", { organizationId: ORG, url: "http://hooks.customer.example.com/acme", events: ["invoice.paid"] }, 400, verified("owner")),
+  step("webhookEndpoints.create", "An event that is not in your catalog is refused", { organizationId: ORG, url: "https://hooks.customer.example.com/other", events: ["payroll.run"] }, 404, verified("owner")),
+  step("webhookEndpoints.list", "The endpoints of the organization (never a secret)", { organizationId: ORG, limit: 10 }, 200, verified("owner")),
+  step("webhookEndpoints.get", "One endpoint", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+  step("webhookEndpoints.update", "Change what it receives, if it is still at the version we saw", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, events: ["invoice.paid"] }), 200, {
+    ...verified("owner"),
+    ifMatch: (c) => c.saved("endpoint").endpoint.version,
+  }),
+  step("webhookEndpoints.test", "Send a signed test event to check the receiver", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 201, { ...verified("owner"), save: "testDelivery" }),
+  step("webhookEndpoints.deliveries", "What was sent to it, newest first", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, limit: 10 }), 200, verified("owner")),
+  step("webhookEndpoints.requeueDelivery", "Only a delivery that failed for good can be sent again", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, deliveryId: c.saved("testDelivery").id }), 400, verified("owner")),
+  step("webhookEndpoints.disable", "Switch it off for a while", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+  step("webhookEndpoints.enable", "Switch it on again", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+  step("webhookEndpoints.rotateSecret", "A new signing secret; the old one keeps signing for a while", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, graceSeconds: 3600 }), 200, verified("owner")),
+  step("webhookEndpoints.delete", "Delete it", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+
   // The audit log, after all of it
   step("audit.list", "The newest entries of the audit log", { organizationId: ORG, limit: 4 }),
 
