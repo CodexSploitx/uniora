@@ -191,6 +191,28 @@ export const STEPS: readonly Step[] = [
 
   step("members.remove", "Remove a member from the organization", (c) => ({ organizationId: ORG, membershipId: c.last("invitations.accept").membershipId }), 200, as("mgr")),
 
+  // Integrations: the keys and events of the organizations of YOUR application. The catalog is declared by the application itself, never through the API.
+  step("integrations.scopes.list", "The scopes your application declared", { limit: 10 }),
+  step("integrations.events.list", "The events your application declared", { limit: 10 }),
+  step("organizationKeys.create", "The Owner gives their accounting software a key", { organizationId: ORG, name: "Accounting export", scopes: ["invoices:write"] }, 201, { ...verified("owner"), save: "orgKey" }),
+  step("organizationKeys.create", "A user who only asserts who they are is refused: this route needs their own token", { organizationId: ORG, name: "Forged", scopes: ["invoices:read"] }, 403, as("owner")),
+  step("organizationKeys.create", "Someone without the permission gets a plain forbidden", { organizationId: ORG, name: "Not mine", scopes: ["invoices:read"] }, 403, verified("mgr")),
+  step("organizationKeys.create", "A scope that is not in your catalog is refused", { organizationId: ORG, name: "Payroll", scopes: ["payroll:read"] }, 404, verified("owner")),
+  step("organizationKeys.list", "The keys of the organization (never the secret)", { organizationId: ORG, limit: 10 }, 200, verified("owner")),
+  step("organizationKeys.get", "One key", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id }), 200, verified("owner")),
+  step("organizationKeys.update", "Narrow it, if it is still at the version we saw", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id, name: "Accounting (read only)", scopes: ["invoices:read"] }), 200, {
+    ...verified("owner"),
+    ifMatch: (c) => c.saved("orgKey").key.version,
+  }),
+  step("organizationKeys.verify", "Your API checks the key a customer sent", (c) => ({ key: c.saved("orgKey").token })),
+  step("organizationKeys.verify", "A wrong key is only `valid: false`, whatever is wrong", { key: "acme_live_notAKeyOfAnyone" }),
+  step("organizationKeys.rotate", "Replace it; the old one works for a while longer", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id, graceSeconds: 3600 }), 201, verified("owner")),
+  step("organizationKeys.revoke", "Revoke it", (c) => ({ organizationId: ORG, keyId: c.saved("orgKey").key.id }), 200, verified("owner")),
+  step("organizationKeys.verify", "A revoked key stops working at once", (c) => ({ key: c.saved("orgKey").token })),
+  step("events.publish", "Record an event of your application for an organization", { organizationId: ORG, type: "invoice.paid", id: "evt_inv_1001", payload: { invoiceId: "inv_1001", amount: 1200 } }, 201),
+  step("events.publish", "The same id again: nothing is sent twice", { organizationId: ORG, type: "invoice.paid", id: "evt_inv_1001" }, 409),
+  step("events.publish", "An event type that is not in your catalog is refused", { organizationId: ORG, type: "invoice.deleted" }, 404),
+
   // The audit log, after all of it
   step("audit.list", "The newest entries of the audit log", { organizationId: ORG, limit: 4 }),
 

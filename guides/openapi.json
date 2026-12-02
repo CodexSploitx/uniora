@@ -59,6 +59,10 @@
     {
       "name": "Invitations",
       "description": "Invite people, and the accept flow your server relays."
+    },
+    {
+      "name": "Integrations",
+      "description": "The scopes and events your application declared for its organizations, their API keys and the events you record for them."
     }
   ],
   "security": [
@@ -1176,6 +1180,489 @@
         }
       }
     },
+    "/v1/integration/events": {
+      "get": {
+        "operationId": "integrations.events.list",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "List the events your application declared",
+        "description": "The event types an organization's webhook endpoint can subscribe to (declared by your application, not through the API). Ordered by type.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:read",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Items per page. At most the server's maximum.",
+              "examples": [
+                25
+              ]
+            },
+            "description": "Items per page. At most the server's maximum."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 600,
+              "minLength": 1,
+              "description": "The `nextCursor` of the previous page."
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1,
+              "description": "Only this group."
+            },
+            "description": "Only this group."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "examples": [
+                              "invoice.paid"
+                            ]
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "group": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "deprecatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "description",
+                          "createdAt",
+                          "updatedAt"
+                        ]
+                      },
+                      "maxItems": 1000
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 600,
+                      "description": "Pass it back as `cursor` for the next page; `null` on the last one."
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_cursor`, `invalid_request`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/integration/scopes": {
+      "get": {
+        "operationId": "integrations.scopes.list",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "List the scopes your application declared",
+        "description": "The catalog of scopes an organization's API key can hold (declared by your application with `integrations.scopes.register`, not through the API). Ordered by key.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:read",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Items per page. At most the server's maximum.",
+              "examples": [
+                25
+              ]
+            },
+            "description": "Items per page. At most the server's maximum."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 600,
+              "minLength": 1,
+              "description": "The `nextCursor` of the previous page."
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1,
+              "description": "Only this group."
+            },
+            "description": "Only this group."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 100,
+                            "examples": [
+                              "invoices:write"
+                            ]
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "group": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "sensitive": {
+                            "type": "boolean",
+                            "description": "Informative: a screen may warn before giving it."
+                          },
+                          "requiresPermission": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "The ceiling: whoever gives this scope to a key must hold this permission in the organization."
+                          },
+                          "implies": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "maxItems": 20,
+                            "description": "Scopes a key holding this one holds too."
+                          },
+                          "deprecatedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Retired: it cannot be given again, and keys that already hold it keep it."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "description",
+                          "sensitive",
+                          "implies",
+                          "createdAt",
+                          "updatedAt"
+                        ]
+                      },
+                      "maxItems": 1000
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 600,
+                      "description": "Pass it back as `cursor` for the next page; `null` on the last one."
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_cursor`, `invalid_request`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/invitations/accept": {
       "post": {
         "operationId": "invitations.accept",
@@ -1618,6 +2105,209 @@
           },
           "503": {
             "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization-api-keys/verify": {
+      "post": {
+        "operationId": "organizationKeys.verify",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Check an API key that one of your customers sent you",
+        "description": "For the application that keeps its own API behind UNIORA: send the key from the `Authorization` header of your customer's request and learn which organization it belongs to and what it may do. Always `200`: `valid: false` for anything wrong (malformed, unknown, wrong secret, revoked, expired, organization not active, integrations closed, or an organization this API client may not reach), with no hint of which. Use `organizationId` from the answer and nothing the customer's request says about it. Needs a client with the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "organization-keys:verify",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "description": "The key exactly as the customer sent it (without `Bearer `).",
+                    "examples": [
+                      "acme_live_k3Jd9s0Qw8Lm2Zx1_…"
+                    ]
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "valid": {
+                      "type": "boolean"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "keyId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "maxItems": 1000,
+                      "description": "The scopes of the key plus everything they imply."
+                    }
+                  },
+                  "required": [
+                    "valid"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_json`, `invalid_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `read_only`, `timeout`, `unavailable`.",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -2257,6 +2947,1972 @@
         }
       }
     },
+    "/v1/organizations/{organizationId}/api-keys": {
+      "get": {
+        "operationId": "organizationKeys.list",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "List an organization's API keys",
+        "description": "Newest first. Never a secret: only the `hint`. `state` is `active` (not revoked, not expired) or `inactive`. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:read",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Items per page. At most the server's maximum.",
+              "examples": [
+                25
+              ]
+            },
+            "description": "Items per page. At most the server's maximum."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 600,
+              "minLength": 1,
+              "description": "The `nextCursor` of the previous page."
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "organizationId": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "name": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "scopes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "maxItems": 50,
+                            "description": "As given. The key also holds what these scopes imply."
+                          },
+                          "hint": {
+                            "type": "string",
+                            "maxLength": 4,
+                            "description": "The last four characters of the key, to recognize it. The key itself is never shown again."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "createdBy": {
+                            "$ref": "#/components/schemas/Identity"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "revokedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "revokedBy": {
+                            "$ref": "#/components/schemas/Identity"
+                          },
+                          "lastUsedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Refreshed at most every five minutes."
+                          },
+                          "rotatedFromId": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "The key this one replaced."
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "organizationId",
+                          "name",
+                          "scopes",
+                          "hint",
+                          "createdAt",
+                          "createdBy",
+                          "updatedAt",
+                          "version"
+                        ]
+                      },
+                      "maxItems": 1000
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 600,
+                      "description": "Pass it back as `cursor` for the next page; `null` on the last one."
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `integration_scope_deprecated`, `integration_scope_not_grantable`, `invalid_cursor`, `invalid_request`, `organization_key_invalid`, `organization_key_limit`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_scope_unknown`, `organization_key_not_found`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_key_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "organizationKeys.create",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Create an API key for an organization",
+        "description": "The key is bound to this organization and starts with your prefix. The answer carries it once as `token`: only its SHA-256 is stored. Every scope must be in your catalog, not retired, and a scope with a `requiresPermission` ceiling needs the user to hold that permission. The organization can have a limited number of active keys. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "description": "What the key is for, for the person who looks at the list.",
+                    "examples": [
+                      "Accounting export"
+                    ]
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 100,
+                      "minLength": 3,
+                      "description": "A scope of your catalog (`resource:action`).",
+                      "examples": [
+                        "invoices:read"
+                      ]
+                    },
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "description": "1 to 50 scopes of your catalog."
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it stops working. At most five years ahead; omit for no expiry."
+                  }
+                },
+                "required": [
+                  "name",
+                  "scopes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Where to read what was created, when it has an address."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "organizationId": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "maxItems": 50,
+                          "description": "As given. The key also holds what these scopes imply."
+                        },
+                        "hint": {
+                          "type": "string",
+                          "maxLength": 4,
+                          "description": "The last four characters of the key, to recognize it. The key itself is never shown again."
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "revokedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "revokedBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "lastUsedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Refreshed at most every five minutes."
+                        },
+                        "rotatedFromId": {
+                          "type": "string",
+                          "maxLength": 200,
+                          "description": "The key this one replaced."
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "organizationId",
+                        "name",
+                        "scopes",
+                        "hint",
+                        "createdAt",
+                        "createdBy",
+                        "updatedAt",
+                        "version"
+                      ]
+                    },
+                    "token": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "THE WHOLE KEY. It is shown only in this answer and cannot be recovered: show it to the person once, never log it."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "token"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `integration_scope_deprecated`, `integration_scope_not_grantable`, `invalid_json`, `invalid_request`, `organization_key_invalid`, `organization_key_limit`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_scope_unknown`, `organization_key_not_found`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_key_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/api-keys/{keyId}": {
+      "get": {
+        "operationId": "organizationKeys.get",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Read an API key of an organization",
+        "description": "A key of another organization answers `organization_key_not_found`, like one that does not exist. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:read",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The key (its public id, the 16 characters after your prefix).",
+              "examples": [
+                "k3Jd9s0Qw8Lm2Zx1"
+              ]
+            },
+            "description": "The key (its public id, the 16 characters after your prefix)."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "maxItems": 50,
+                      "description": "As given. The key also holds what these scopes imply."
+                    },
+                    "hint": {
+                      "type": "string",
+                      "maxLength": 4,
+                      "description": "The last four characters of the key, to recognize it. The key itself is never shown again."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "revokedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "revokedBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "lastUsedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Refreshed at most every five minutes."
+                    },
+                    "rotatedFromId": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The key this one replaced."
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "name",
+                    "scopes",
+                    "hint",
+                    "createdAt",
+                    "createdBy",
+                    "updatedAt",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `integration_scope_deprecated`, `integration_scope_not_grantable`, `invalid_request`, `organization_key_invalid`, `organization_key_limit`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_scope_unknown`, `organization_key_not_found`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_key_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "organizationKeys.update",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Change an API key's name, scopes or expiry",
+        "description": "Only what is sent changes. Widening the scopes is checked like creating (catalog, ceiling); narrowing only needs the manage permission. `expiresAt: null` removes the expiry. A revoked key cannot be changed. Send `If-Match` with the version to refuse a stale edit. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The key (its public id, the 16 characters after your prefix).",
+              "examples": [
+                "k3Jd9s0Qw8Lm2Zx1"
+              ]
+            },
+            "description": "The key (its public id, the 16 characters after your prefix)."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "minLength": 1
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 100,
+                      "minLength": 3,
+                      "description": "A scope of your catalog (`resource:action`).",
+                      "examples": [
+                        "invoices:read"
+                      ]
+                    },
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "description": "1 to 50 scopes of your catalog."
+                  },
+                  "expiresAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time",
+                    "description": "`null` removes the expiry."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "maxItems": 50,
+                      "description": "As given. The key also holds what these scopes imply."
+                    },
+                    "hint": {
+                      "type": "string",
+                      "maxLength": 4,
+                      "description": "The last four characters of the key, to recognize it. The key itself is never shown again."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "revokedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "revokedBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "lastUsedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Refreshed at most every five minutes."
+                    },
+                    "rotatedFromId": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The key this one replaced."
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "name",
+                    "scopes",
+                    "hint",
+                    "createdAt",
+                    "createdBy",
+                    "updatedAt",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `integration_scope_deprecated`, `integration_scope_not_grantable`, `invalid_json`, `invalid_request`, `organization_key_invalid`, `organization_key_limit`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_scope_unknown`, `organization_key_not_found`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_key_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/api-keys/{keyId}/revoke": {
+      "post": {
+        "operationId": "organizationKeys.revoke",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Revoke an API key",
+        "description": "Idempotent: a revoked key is returned as it is. It stops working on the next request. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The key (its public id, the 16 characters after your prefix).",
+              "examples": [
+                "k3Jd9s0Qw8Lm2Zx1"
+              ]
+            },
+            "description": "The key (its public id, the 16 characters after your prefix)."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "maxItems": 50,
+                      "description": "As given. The key also holds what these scopes imply."
+                    },
+                    "hint": {
+                      "type": "string",
+                      "maxLength": 4,
+                      "description": "The last four characters of the key, to recognize it. The key itself is never shown again."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "revokedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "revokedBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "lastUsedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Refreshed at most every five minutes."
+                    },
+                    "rotatedFromId": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The key this one replaced."
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "name",
+                    "scopes",
+                    "hint",
+                    "createdAt",
+                    "createdBy",
+                    "updatedAt",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `integration_scope_deprecated`, `integration_scope_not_grantable`, `invalid_request`, `organization_key_invalid`, `organization_key_limit`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_scope_unknown`, `organization_key_not_found`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_key_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/api-keys/{keyId}/rotate": {
+      "post": {
+        "operationId": "organizationKeys.rotate",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Replace an API key with a new one, without downtime",
+        "description": "The new key has the same name, scopes and expiry rules and works from now on; the old one keeps working for `graceSeconds` (default 24 hours, at most 7 days; `0` revokes it at once). The old key counts as active during the grace, so the organization may hold one key more than its limit meanwhile. The new key is shown once as `token`. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The key (its public id, the 16 characters after your prefix).",
+              "examples": [
+                "k3Jd9s0Qw8Lm2Zx1"
+              ]
+            },
+            "description": "The key (its public id, the 16 characters after your prefix)."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "graceSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 604800,
+                    "description": "How long the old key keeps working.",
+                    "examples": [
+                      86400
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Where to read what was created, when it has an address."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "organizationId": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "maxItems": 50,
+                          "description": "As given. The key also holds what these scopes imply."
+                        },
+                        "hint": {
+                          "type": "string",
+                          "maxLength": 4,
+                          "description": "The last four characters of the key, to recognize it. The key itself is never shown again."
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "revokedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "revokedBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "lastUsedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Refreshed at most every five minutes."
+                        },
+                        "rotatedFromId": {
+                          "type": "string",
+                          "maxLength": 200,
+                          "description": "The key this one replaced."
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "organizationId",
+                        "name",
+                        "scopes",
+                        "hint",
+                        "createdAt",
+                        "createdBy",
+                        "updatedAt",
+                        "version"
+                      ]
+                    },
+                    "token": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The new key, shown only here."
+                    },
+                    "previous": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "organizationId": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "maxItems": 50,
+                          "description": "As given. The key also holds what these scopes imply."
+                        },
+                        "hint": {
+                          "type": "string",
+                          "maxLength": 4,
+                          "description": "The last four characters of the key, to recognize it. The key itself is never shown again."
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "revokedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "revokedBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "lastUsedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Refreshed at most every five minutes."
+                        },
+                        "rotatedFromId": {
+                          "type": "string",
+                          "maxLength": 200,
+                          "description": "The key this one replaced."
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "organizationId",
+                        "name",
+                        "scopes",
+                        "hint",
+                        "createdAt",
+                        "createdBy",
+                        "updatedAt",
+                        "version"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "token",
+                    "previous"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `integration_scope_deprecated`, `integration_scope_not_grantable`, `invalid_json`, `invalid_request`, `organization_key_invalid`, `organization_key_limit`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_scope_unknown`, `organization_key_not_found`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_key_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/organizations/{organizationId}/audit-log": {
       "get": {
         "operationId": "audit.list",
@@ -2485,6 +5141,270 @@
           },
           "503": {
             "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/events": {
+      "post": {
+        "operationId": "events.publish",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Record an event of your application for an organization",
+        "description": "The webhook endpoints of that organization that subscribed receive it (signed, with retries). The type must be in your catalog. The `id` makes it idempotent: send the same id again and you get `event_exists` and nothing is sent twice, so derive it from something you own (the invoice id), not from the clock. The payload is at most 16 KB and is seen by the receivers: no secrets.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "events:publish",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 3,
+                    "description": "An event type of your catalog.",
+                    "examples": [
+                      "invoice.paid"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "description": "Your own id for the event, for idempotency. Generated when omitted.",
+                    "examples": [
+                      "evt_inv_1001"
+                    ]
+                  },
+                  "payload": {
+                    "type": "object",
+                    "maxProperties": 100,
+                    "propertyNames": {
+                      "pattern": "^[^\\u0000-\\u001f]{1,100}$"
+                    },
+                    "additionalProperties": {
+                      "description": "Any JSON value, at most 4 levels deep and 500 values."
+                    }
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Where to read what was created, when it has an address."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "type": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "organizationId",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `integration_event_invalid`, `invalid_json`, `invalid_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. `code` is one of: `event_exists`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `integrations_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `read_only`, `timeout`, `unavailable`.",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -20080,6 +23000,22 @@
     "invitations:write": {
       "description": "Invite, resend and revoke invitations, on behalf of a user.",
       "sensitive": true
+    },
+    "integrations:read": {
+      "description": "Read the integration catalog your application declared, and the API keys and webhook endpoints of an organization (never a secret), on behalf of a user.",
+      "sensitive": false
+    },
+    "integrations:write": {
+      "description": "Create, change, rotate and revoke an organization's API keys and manage its webhook endpoints, on behalf of a user who holds the permission in that organization.",
+      "sensitive": true
+    },
+    "events:publish": {
+      "description": "Record an event of your application for an organization, so the webhook endpoints that subscribed receive it.",
+      "sensitive": false
+    },
+    "organization-keys:verify": {
+      "description": "Check an organization's API key a customer sent you, and learn which organization and scopes it carries.",
+      "sensitive": false
     },
     "audit:read": {
       "description": "Read an organization's audit log.",

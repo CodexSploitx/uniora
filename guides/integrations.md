@@ -5,8 +5,8 @@ permissions of **your** domain (`invoices:read`, not `members:write`), and later
 business. UNIORA already has the hard parts for its own use (hashed keys, rotation, rate limits, signing, SSRF defence); this module gives
 them to **your** application and to **each organization**.
 
-This page covers the API keys, the catalog and the webhooks of an organization. The HTTP routes are added by the next steps of the same
-feature and extend this page. The keys and the catalog are stored by the in-memory storage (tests) or by SQLite and PostgreSQL (below).
+This page covers the API keys, the catalog and the webhooks of an organization, **embedded** (`@uniora/core`) and **as a service** (the HTTP
+API of `@uniora/server`, [below](#over-http-the-uniora-server)). The keys and the catalog are stored by the in-memory storage (tests) or by SQLite and PostgreSQL.
 
 ## How it fits together
 
@@ -131,6 +131,60 @@ createWebhookDispatcher({
 - **Same rules as keys.** `requiredFeature` closes creating and switching on (reading, switching off and deleting always work); another organization's endpoint answers `webhook_endpoint_not_found`; every change is audited in the organization's own log with the host of the URL, never the URL or a secret.
 - The endpoint, its deliveries and its secret belong to the organization and go away with it.
 
+## Over HTTP: the UNIORA server
+
+When UNIORA runs as its own service, your backend does the same through the HTTP API (reference: [server-api.md](server-api.md#integrations)). **The catalog is never written through the API**: your application declares its scopes and events at start-up (`integrations.scopes.register`, `integrations.events.register`, as above), because a catalog that a key can edit is a way to grant oneself power.
+
+**Turn it on** (once, in the process that runs the server):
+
+```ts
+const integrations = createPostgresIntegrationStorage(pool); // or SQLite; run `uniora migrate` first
+await registerIntegrationPermissions(storage.permissions);
+await integrations.scopes.register({ key: "invoices:read", description: "Read invoices", group: "Billing" });
+await integrations.events.register({ type: "invoice.paid", description: "An invoice was paid", group: "Billing" });
+
+createUnioraServer({
+  /* storage, credentials, actorTokens… */
+  integrations: { storage: integrations, keyPrefix: "acme_live_" }, // + requiredFeature, limits, acceptedPrefixes
+});
+```
+
+Without `integrations` every route below answers `501 integrations_not_configured`. The API client your backend uses needs the scopes it calls:
+
+| Scope | For |
+| --- | --- |
+| `integrations:read` | The catalog, and listing and reading an organization's keys (on behalf of a user). |
+| `integrations:write` | Creating, editing, rotating and revoking keys (on behalf of a user). Sensitive. |
+| `organization-keys:verify` | `POST /v1/organization-api-keys/verify`, for your own API. |
+| `events:publish` | `POST /v1/organizations/:id/events`. |
+
+**What your product does**
+
+1. *The Owner's screen* calls the key routes **with the Owner's own token** in `Uniora-Actor-Token` (your identity provider's token for them). These routes never accept an asserted `Uniora-Actor-Subject` (`403 actor_token_required`): they hand out secrets, so a leaked API key must not be able to speak for any user. The user must hold `api_keys.manage` (or `api_keys.read` to list) in that organization.
+
+```bash
+curl -X POST https://uniora.internal/v1/organizations/org_acme/api-keys \
+  -H "Authorization: Bearer $UNIORA_KEY" -H "Uniora-Actor-Token: $USER_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "name": "Accounting export", "scopes": ["invoices:write"] }'
+# 201 -> { "key": { "id": "…", "hint": "x9Kq", … }, "token": "acme_live_…" }   show `token` once, it cannot be recovered
+```
+
+2. *Your public API* receives `Authorization: Bearer acme_live_…` from the customer's system and asks UNIORA who it is:
+
+```bash
+curl -X POST https://uniora.internal/v1/organization-api-keys/verify \
+  -H "Authorization: Bearer $UNIORA_KEY" -H "Content-Type: application/json" \
+  -d '{ "key": "acme_live_…" }'
+# 200 -> { "valid": true, "organizationId": "org_acme", "keyId": "…", "scopes": ["invoices:read", "invoices:write"] }
+# 200 -> { "valid": false }      for anything wrong, with no hint of what
+```
+
+   Use `organizationId` from the answer and nothing the customer's request says about it. It is always `200`, so a wrong key is not a retry loop; cache an answer for seconds, never longer (a revoked key must stop soon). An API client limited to some organizations gets `valid: false` for the others, exactly like a key that does not exist. The per-key rate limit is not applied by this route: apply your own to the key id.
+
+3. *Your backend* records the events your webhooks send (`POST /v1/organizations/:id/events` with `type`, an optional payload of at most 16 KB and an `id` of yours: the same id twice is `409 event_exists`, so a retried job sends nothing twice).
+
+The `requiredFeature` and the limits are the same as the embedded ones; the **rate fields of a key are not in the HTTP API yet** (a key made over HTTP takes the default rate): set them with the embedded service. The routes for the webhook endpoints of an organization follow in the next step.
+
 ## What the catalog does
 
 ```ts
@@ -175,4 +229,4 @@ For webhooks also `webhook_endpoint_not_found`, `webhook_endpoint_limit` (the or
 1. Update every `@uniora/*` package, run `uniora migrate` (no migration is needed for the in-memory storage; the database storages bring theirs).
 2. Declare your catalog at start-up and call `registerIntegrationPermissions`.
 3. Move your authentication to `createOrganizationKeyAuthenticator`. Keys you already issued keep working if you import them with the same SHA-256 of the secret and you configure their prefix; otherwise issue new ones and rotate with a grace.
-4. Point your screen at `createIntegrationService`; keep your own screen, UNIORA draws none.
+4. Point your screen at `createIntegrationService` (embedded) or at the key routes above (service); keep your own screen, UNIORA draws none.
