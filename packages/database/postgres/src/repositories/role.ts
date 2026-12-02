@@ -24,7 +24,7 @@ import {
 import type { Queryable } from "../queryable.js";
 import { countByOrganization } from "../pg-counts.js";
 import { toLikePattern } from "../pg-like.js";
-import { isUniqueViolation, violatedConstraint } from "../pg-errors.js";
+import { isForeignKeyViolation, isUniqueViolation, violatedConstraint } from "../pg-errors.js";
 
 interface RoleRow {
   id: string;
@@ -413,7 +413,7 @@ export function createRoleRepository(db: Queryable): RoleRepository {
         if (row && !row.matched) throw new RoleError("The role changed since it was read.", "role_version_conflict");
         return { granted: row?.granted ?? [], revoked: row?.revoked ?? [] };
       } catch (error) {
-        if ((error as { code?: string }).code === "23503") {
+        if (isForeignKeyViolation(error)) {
           throw new RoleError("One or more permissions are not registered.", "role_permission_invalid");
         }
         throw error;

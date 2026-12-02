@@ -9,6 +9,7 @@ import {
 } from "@uniora/core";
 import type { Queryable } from "../queryable.js";
 import { toLikePattern } from "../pg-like.js";
+import { isForeignKeyViolation } from "../pg-errors.js";
 
 interface PermissionRow {
   key: string;
@@ -70,7 +71,7 @@ export function createPermissionRepository(db: Queryable): PermissionRepository 
           [key, name ?? null, input.description ?? null, group ?? null, implies],
         );
       } catch (error) {
-        if ((error as { code?: string }).code === "23503") {
+        if (isForeignKeyViolation(error)) {
           throw new PermissionError("One or more implied permissions are not registered.", "permission_implication_invalid");
         }
         throw error;
