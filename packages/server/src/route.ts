@@ -1,4 +1,4 @@
-import type { UnioraStorage, AccessAdminService, ApiPrincipal, ApiScope, AuthorizationEngine, Identity, InvitationService, PlatformService, PolicyService, TeamService } from "@uniora/core";
+import type { UnioraStorage, AccessAdminService, IntegrationService, IntegrationStorage, OrganizationKeyAuthenticator, ApiPrincipal, ApiScope, AuthorizationEngine, Identity, InvitationService, PlatformService, PolicyService, TeamService } from "@uniora/core";
 import type { VerifiedActor } from "./actor-token.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Infer, Issue, ObjectSchema, Schema } from "./schema.js";
@@ -16,6 +16,8 @@ export interface ApplicationContext {
   readonly storage: UnioraStorage;
   /** `undefined` until the operator configures `invitations`. */
   readonly invitations: InvitationService | undefined;
+  /** `undefined` until the operator configures `integrations`: the catalog and the organizations' keys, with every audit entry stamped with `via`. */
+  readonly integrations: { readonly storage: IntegrationStorage; readonly authenticator: OrganizationKeyAuthenticator } | undefined;
 }
 
 /** What a platform route uses: the operator proven by their own token, and the platform service that acts as them. */
@@ -31,6 +33,8 @@ export interface DelegatedContext extends ApplicationContext {
   readonly access: AccessAdminService;
   readonly teams: TeamService;
   readonly policies: PolicyService;
+  /** The Owner's keys, acting as `actor`. `undefined` until the operator configures `integrations`. */
+  readonly keys: IntegrationService | undefined;
 }
 
 /** What a handler may use. Note what is NOT here: no credential storage, no way to create or change an API client or key. */
@@ -98,6 +102,11 @@ export interface RouteSpec<Pa extends ObjectSchema | undefined = undefined, Q ex
    */
   readonly delegated?: boolean;
   /**
+   * With `delegated`: ALWAYS the end user's own verified `Uniora-Actor-Token`, even when `requireVerifiedActors` is off and the key holds
+   * `actor:assert`. For routes that mint credentials (API keys, webhook endpoints): a leaked key that can speak for anybody must not be able to create one.
+   */
+  readonly verifiedActorOnly?: boolean;
+  /**
    * PLATFORM administration (staff roles and members, organization status, support access). Always the operator's own verified token
    * (`Uniora-Actor-Token` from one of `platform.providers`): never asserted, never the key alone. Needs a client with every organization.
    * Every change is also subject to the step-up rule (a recent second factor in that token).
@@ -140,6 +149,7 @@ export interface Route {
   readonly status: 200 | 201 | 204;
   readonly write: boolean;
   readonly delegated: boolean;
+  readonly verifiedActorOnly: boolean;
   readonly platform: boolean;
   readonly actorToken: boolean;
   readonly ifMatch: boolean;
@@ -163,6 +173,7 @@ export function defineRoute<Pa extends ObjectSchema | undefined = undefined, Q e
 ): Route {
   if (!spec.path.startsWith("/v1/")) throw new Error(`Route ${spec.id}: paths live under /v1/.`);
   if (!spec.scope) throw new Error(`Route ${spec.id}: every route names exactly one scope.`);
+  if (spec.verifiedActorOnly && !spec.delegated) throw new Error(`Route ${spec.id}: verifiedActorOnly needs delegated.`);
   if (spec.platform && (spec.delegated || spec.actorToken)) throw new Error(`Route ${spec.id}: a platform route is neither delegated nor takes the optional token.`);
   if (spec.platform && !spec.allOrganizations) throw new Error(`Route ${spec.id}: a platform route needs allOrganizations (only a client with every organization may administer the platform).`);
   if (spec.method === "GET" && spec.body) throw new Error(`Route ${spec.id}: a GET has no body.`);
@@ -194,6 +205,7 @@ export function defineRoute<Pa extends ObjectSchema | undefined = undefined, Q e
     status: spec.status ?? 200,
     write: spec.write ?? spec.method !== "GET",
     delegated: spec.delegated ?? false,
+    verifiedActorOnly: spec.verifiedActorOnly ?? false,
     platform: spec.platform ?? false,
     actorToken: spec.actorToken ?? false,
     ifMatch: spec.ifMatch ?? false,

@@ -1,7 +1,9 @@
 import { plainRepo } from "../access/guard.js";
 import type { AnyRepo } from "../access/guard.js";
 import type { AuditLogRepository } from "../audit-log/repository.js";
+import type { IntegrationStorage, IntegrationTransaction } from "../integration/repository.js";
 import type { PlatformStorage, PlatformTransaction } from "../platform/repository.js";
+import type { WebhookStorage, WebhookTransaction } from "../webhook/repository.js";
 import type { UnioraStorage, UnioraTransaction } from "./types.js";
 
 function stampScope<T extends { readonly auditLogs: AuditLogRepository }>(scope: T, stamped: Readonly<Record<string, unknown>>): T {
@@ -35,4 +37,22 @@ export function createPlatformAuditContext(platform: PlatformStorage, via: Reado
     ...stampScope<PlatformStorage | PlatformTransaction>(platform, stamped),
     transaction: <T>(callback: (tx: PlatformTransaction) => Promise<T>) => platform.transaction((tx) => callback(stampScope(tx, stamped))),
   } as PlatformStorage;
+}
+
+/** The same for the integration scope (the catalog and the organization keys): every entry says which API client relayed the call. */
+export function createIntegrationAuditContext(integrations: IntegrationStorage, via: Readonly<Record<string, unknown>>): IntegrationStorage {
+  const stamped = Object.freeze({ ...via });
+  return {
+    ...stampScope<IntegrationStorage | IntegrationTransaction>(integrations, stamped),
+    transaction: <T>(callback: (tx: IntegrationTransaction) => Promise<T>) => integrations.transaction((tx) => callback(stampScope(tx, stamped))),
+  } as IntegrationStorage;
+}
+
+/** The same for the webhook scope. */
+export function createWebhookAuditContext(webhooks: WebhookStorage, via: Readonly<Record<string, unknown>>): WebhookStorage {
+  const stamped = Object.freeze({ ...via });
+  return {
+    ...stampScope<WebhookStorage | WebhookTransaction>(webhooks, stamped),
+    transaction: <T>(callback: (tx: WebhookTransaction) => Promise<T>) => webhooks.transaction((tx) => callback(stampScope(tx, stamped))),
+  } as WebhookStorage;
 }

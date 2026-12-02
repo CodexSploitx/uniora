@@ -535,6 +535,16 @@ const member = await uniora.members.get({ organizationId, membershipId });
 await uniora.members.block({ organizationId, membershipId, reason }, { actor, ifMatch: member.version });
 ```
 
+### API keys and webhooks of your customers' organizations
+
+If your product sells "access by API", the Owner of each organization can create keys for their own systems, with scopes of **your** domain (`invoices:read`). Turn it on with `integrations: { storage, keyPrefix: "acme_live_" }` in `createUnioraServer` (storage: `createPostgresIntegrationStorage(pool)` or the SQLite one; `uniora migrate` first). Your application declares its catalog of scopes and events at start-up with the embedded API (never through HTTP), and then:
+
+- the Owner's screen calls `POST /v1/organizations/:id/api-keys` (and list, read, edit, rotate, revoke) **with the user's own token** in `Uniora-Actor-Token`; an asserted user is refused with `403 actor_token_required`, because these routes hand out secrets;
+- your public API turns the key a customer sent into `{ organizationId, scopes }` with `POST /v1/organization-api-keys/verify` (always `200`; `valid: false` for anything wrong);
+- your backend records the events your customers' webhooks listen to with `POST /v1/organizations/:id/events`.
+
+The API client needs the scopes `integrations:read`, `integrations:write`, `organization-keys:verify` and `events:publish` as it uses them. Without `integrations` these routes answer `501 integrations_not_configured`. Requirements, an example for each form of use, the rules that surprise and how to adopt it: [Integrations](integrations.md#over-http-the-uniora-server); every route with executed examples: [the reference](server-api.md#integrations).
+
 ### Invitations end to end
 
 Turn them on by telling the server how to build the link and how to send the e-mail (both are yours; see [Invitations](invitations.md)):

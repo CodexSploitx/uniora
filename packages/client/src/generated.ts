@@ -354,6 +354,24 @@ export interface Operations {
       features: Record<string, boolean>;
     };
   };
+  /** Record an event of your application for an organization */
+  "events.publish": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** An event type of your catalog. */
+    type: string;
+    /** Your own id for the event, for idempotency. Generated when omitted. */
+    id?: string;
+    payload?: Record<string, JsonValue>;
+  };
+    output: {
+      id: string;
+      type: string;
+      organizationId: string;
+      createdAt: string;
+    };
+  };
   /** The feature catalog */
   "features.list": {
     input: {
@@ -375,6 +393,57 @@ export interface Operations {
         reason?: string;
         /** When the kill switch last turned the default off. Absent if it never did. */
         updatedAt?: string;
+      }[];
+      nextCursor: string | null;
+    };
+  };
+  /** List the events your application declared */
+  "integrations.events.list": {
+    input: {
+    /** Items per page. At most the server's maximum. */
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    /** Only this group. */
+    group?: string;
+  };
+    output: {
+      items: {
+        type: string;
+        description: string;
+        group?: string;
+        deprecatedAt?: string;
+        createdAt: string;
+        updatedAt: string;
+      }[];
+      nextCursor: string | null;
+    };
+  };
+  /** List the scopes your application declared */
+  "integrations.scopes.list": {
+    input: {
+    /** Items per page. At most the server's maximum. */
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    /** Only this group. */
+    group?: string;
+  };
+    output: {
+      items: {
+        key: string;
+        description: string;
+        group?: string;
+        /** Informative: a screen may warn before giving it. */
+        sensitive: boolean;
+        /** The ceiling: whoever gives this scope to a key must hold this permission in the organization. */
+        requiresPermission?: string;
+        /** Scopes a key holding this one holds too. */
+        implies: string[];
+        /** Retired: it cannot be given again, and keys that already hold it keep it. */
+        deprecatedAt?: string;
+        createdAt: string;
+        updatedAt: string;
       }[];
       nextCursor: string | null;
     };
@@ -575,6 +644,238 @@ export interface Operations {
     membershipId: string;
   };
     output: Member;
+  };
+  /** Create an API key for an organization */
+  "organizationKeys.create": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** What the key is for, for the person who looks at the list. */
+    name: string;
+    /** 1 to 50 scopes of your catalog. */
+    scopes: string[];
+    /** When it stops working. At most five years ahead; omit for no expiry. */
+    expiresAt?: string | Date;
+  };
+    output: {
+      key: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      };
+      /** THE WHOLE KEY. It is shown only in this answer and cannot be recovered: show it to the person once, never log it. */
+      token: string;
+    };
+  };
+  /** Read an API key of an organization */
+  "organizationKeys.get": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      name: string;
+      /** As given. The key also holds what these scopes imply. */
+      scopes: string[];
+      /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+      hint: string;
+      createdAt: string;
+      createdBy: Identity;
+      updatedAt: string;
+      expiresAt?: string;
+      revokedAt?: string;
+      revokedBy?: Identity;
+      /** Refreshed at most every five minutes. */
+      lastUsedAt?: string;
+      /** The key this one replaced. */
+      rotatedFromId?: string;
+      version: number;
+    };
+  };
+  /** List an organization's API keys */
+  "organizationKeys.list": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** Items per page. At most the server's maximum. */
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    state?: "active" | "inactive";
+  };
+    output: {
+      items: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      }[];
+      nextCursor: string | null;
+    };
+  };
+  /** Revoke an API key */
+  "organizationKeys.revoke": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      name: string;
+      /** As given. The key also holds what these scopes imply. */
+      scopes: string[];
+      /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+      hint: string;
+      createdAt: string;
+      createdBy: Identity;
+      updatedAt: string;
+      expiresAt?: string;
+      revokedAt?: string;
+      revokedBy?: Identity;
+      /** Refreshed at most every five minutes. */
+      lastUsedAt?: string;
+      /** The key this one replaced. */
+      rotatedFromId?: string;
+      version: number;
+    };
+  };
+  /** Replace an API key with a new one, without downtime */
+  "organizationKeys.rotate": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+    /** How long the old key keeps working. */
+    graceSeconds?: number;
+  };
+    output: {
+      key: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      };
+      /** The new key, shown only here. */
+      token: string;
+      previous: {
+        id: string;
+        organizationId: string;
+        name: string;
+        /** As given. The key also holds what these scopes imply. */
+        scopes: string[];
+        /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+        hint: string;
+        createdAt: string;
+        createdBy: Identity;
+        updatedAt: string;
+        expiresAt?: string;
+        revokedAt?: string;
+        revokedBy?: Identity;
+        /** Refreshed at most every five minutes. */
+        lastUsedAt?: string;
+        /** The key this one replaced. */
+        rotatedFromId?: string;
+        version: number;
+      };
+    };
+  };
+  /** Change an API key's name, scopes or expiry */
+  "organizationKeys.update": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The key (its public id, the 16 characters after your prefix). */
+    keyId: string;
+    name?: string;
+    /** 1 to 50 scopes of your catalog. */
+    scopes?: string[];
+    expiresAt?: string | Date | null;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      name: string;
+      /** As given. The key also holds what these scopes imply. */
+      scopes: string[];
+      /** The last four characters of the key, to recognize it. The key itself is never shown again. */
+      hint: string;
+      createdAt: string;
+      createdBy: Identity;
+      updatedAt: string;
+      expiresAt?: string;
+      revokedAt?: string;
+      revokedBy?: Identity;
+      /** Refreshed at most every five minutes. */
+      lastUsedAt?: string;
+      /** The key this one replaced. */
+      rotatedFromId?: string;
+      version: number;
+    };
+  };
+  /** Check an API key that one of your customers sent you */
+  "organizationKeys.verify": {
+    input: {
+    /** The key exactly as the customer sent it (without `Bearer `). */
+    key: string;
+  };
+    output: {
+      valid: boolean;
+      organizationId?: string;
+      keyId?: string;
+      /** The scopes of the key plus everything they imply. */
+      scopes?: string[];
+    };
   };
   /** Create an organization with its first Owner */
   "organizations.create": {
@@ -1689,6 +1990,22 @@ export const OPERATIONS = {
     idempotent: false,
     status: 200,
   },
+  "events.publish": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/events",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["type","id","payload"],
+    hasBody: true,
+    scope: "events:publish",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
   "features.list": {
     method: "GET",
     path: "/v1/features",
@@ -1697,6 +2014,38 @@ export const OPERATIONS = {
     body: [],
     hasBody: false,
     scope: "organizations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "integrations.events.list": {
+    method: "GET",
+    path: "/v1/integration/events",
+    pathParams: [],
+    query: ["limit","cursor","group"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "integrations.scopes.list": {
+    method: "GET",
+    path: "/v1/integration/scopes",
+    pathParams: [],
+    query: ["limit","cursor","group"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
     delegated: false,
     actorToken: false,
     platform: false,
@@ -1910,6 +2259,118 @@ export const OPERATIONS = {
     platform: false,
     safe: false,
     ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.create": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/api-keys",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["name","scopes","expiresAt"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "organizationKeys.get": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.list": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/api-keys",
+    pathParams: ["organizationId"],
+    query: ["limit","cursor","state"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.revoke": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId/revoke",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.rotate": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId/rotate",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: ["graceSeconds"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "organizationKeys.update": {
+    method: "PATCH",
+    path: "/v1/organizations/:organizationId/api-keys/:keyId",
+    pathParams: ["organizationId","keyId"],
+    query: [],
+    body: ["name","scopes","expiresAt"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "organizationKeys.verify": {
+    method: "POST",
+    path: "/v1/organization-api-keys/verify",
+    pathParams: [],
+    query: [],
+    body: ["key"],
+    hasBody: true,
+    scope: "organization-keys:verify",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
     idempotent: false,
     status: 200,
   },

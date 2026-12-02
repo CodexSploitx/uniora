@@ -2,6 +2,8 @@ import {
   createAccessAdminService,
   createAuditContextStorage,
   createGuardedStorage,
+  createIntegrationAuditContext,
+  createIntegrationService,
   createInvitationService,
   createPlatformAuditContext,
   createPlatformService,
@@ -29,6 +31,9 @@ export function createApplicationContext(config: ResolvedConfig, principal: ApiP
   return {
     principal: { provider: "uniora-api", subject: principal.client.id },
     storage,
+    integrations: config.integrations
+      ? { storage: createIntegrationAuditContext(config.integrations.storage, { apiClientId: principal.client.id, keyId: principal.key.id, requestId, ...(principal.credential === "token" ? { credential: "token" } : {}), ...(actorMode ? { actorMode } : {}) }), authenticator: config.organizationKeyAuthenticator! }
+      : undefined,
     invitations: config.invitations ? createInvitationService({ storage, ...(engine ? { engine } : {}), ...(config.webhooks ? { outbox: true } : {}), ...invitationOptions(config) }) : undefined,
   };
 }
@@ -43,6 +48,18 @@ export function createDelegatedContext(config: ResolvedConfig, principal: ApiPri
     actor,
     access: createAccessAdminService({ storage, ...(engine ? { engine } : {}), ...(config.webhooks ? { outbox: true } : {}) }),
     teams: createTeamService({ storage, ...(engine ? { engine } : {}), ...(config.webhooks ? { outbox: true } : {}) }),
+    keys: application.integrations && config.integrations
+      ? createIntegrationService({
+          storage: application.integrations.storage,
+          organizations: storage,
+          ...(engine ? { engine } : {}),
+          keyPrefix: config.integrations.keyPrefix,
+          ...(config.integrations.permissions ? { permissions: config.integrations.permissions } : {}),
+          ...(config.integrations.requiredFeature !== undefined ? { requiredFeature: config.integrations.requiredFeature } : {}),
+          ...(config.integrations.limits ? { limits: config.integrations.limits } : {}),
+          now: config.now,
+        })
+      : undefined,
     policies: createPolicyService({ storage, ...(engine ? { engine } : {}), ...(config.webhooks ? { outbox: true } : {}), ...config.policies }),
   };
 }

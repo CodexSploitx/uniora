@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
-import type { ApiCredentialStorage, AuthorizationEngineOptions, InvitationServiceOptions, OutboxRepository, PlatformEngineOptions, PlatformStorage, PolicyServiceOptions, UnioraStorage, WebhookStorage, WebhookUrlPolicy } from "@uniora/core";
-import { isReservedIdentityProvider } from "@uniora/core";
+import type { ApiCredentialStorage, AuthorizationEngineOptions, IntegrationPermissionKeys, IntegrationServiceOptions, IntegrationStorage, InvitationServiceOptions, OutboxRepository, PlatformEngineOptions, PlatformStorage, PolicyServiceOptions, UnioraStorage, WebhookStorage, WebhookUrlPolicy } from "@uniora/core";
+import { assertOrganizationKeyPrefix, createOrganizationKeyAuthenticator, isReservedIdentityProvider } from "@uniora/core";
+import type { OrganizationKeyAuthenticator } from "@uniora/core";
 import { resolveActorTokenProviders } from "./actor-token.js";
 import type { ActorTokenProvider, ResolvedProvider } from "./actor-token.js";
 import { resolveMachineTokenProviders } from "./machine-token.js";
@@ -127,6 +128,19 @@ export interface WebhooksConfig {
   retainDeliveredDays?: number;
 }
 
+export interface IntegrationsConfig {
+  /** The catalog your application declared and the API keys of its organizations (`createPostgresIntegrationStorage(pool)`). Its own scope: the key digests live there. */
+  storage: IntegrationStorage;
+  /** What the keys of your organizations start with (`"acme_live_"`): yours, never UNIORA's. */
+  keyPrefix: string;
+  /** Prefixes `organization-keys.verify` accepts besides `keyPrefix`, to keep honouring an old one while you change it. */
+  acceptedPrefixes?: readonly string[];
+  permissions?: Partial<IntegrationPermissionKeys>;
+  /** The function an organization must have for integrations (see `createIntegrationService`). */
+  requiredFeature?: string;
+  limits?: IntegrationServiceOptions["limits"];
+}
+
 export interface UnioraServerOptions {
   /** The organization data. Reads and decisions go through it. */
   storage: UnioraStorage;
@@ -185,6 +199,11 @@ export interface UnioraServerOptions {
    * from an API route: an endpoint receives the events of EVERY organization.
    */
   webhooks?: WebhooksConfig;
+  /**
+   * Keys and webhooks that belong to each organization of YOUR application (see `guides/integrations.md`): the routes under
+   * `/v1/organizations/:organizationId/api-keys`, the catalog and the verification of a customer's key. Without it they answer 501.
+   */
+  integrations?: IntegrationsConfig;
   /** Refuse every write with 503 `read_only` (during a migration or an incident). */
   readOnly?: boolean;
   /**
@@ -222,6 +241,10 @@ export interface ResolvedConfig {
   readonly sharedRateLimit: boolean;
   readonly platform: ResolvedPlatform | undefined;
   readonly webhooks: WebhooksConfig | undefined;
+  /** `undefined` until the operator configures `integrations`: the routes of the organizations' keys then answer 501 `integrations_not_configured`. */
+  readonly integrations: IntegrationsConfig | undefined;
+  /** Checks a key a customer of your application sent (`POST /v1/organization-api-keys/verify`). One for the whole server: it keeps the scope graph and the last-use throttle. */
+  readonly organizationKeyAuthenticator: OrganizationKeyAuthenticator | undefined;
   readonly readOnly: boolean;
   readonly trustedProxyHops: number;
   readonly trustedProxies: ReadonlySet<string> | undefined;
@@ -323,6 +346,8 @@ export function resolveConfig(options: UnioraServerOptions): ResolvedConfig {
     sharedRateLimit: options.sharedRateLimit === true,
     platform,
     webhooks: resolveWebhooks(options.webhooks, options.storage),
+    integrations: resolveIntegrations(options.integrations),
+    organizationKeyAuthenticator: options.integrations ? createKeyAuthenticator(options.integrations, options.storage, options.now) : undefined,
     readOnly: options.readOnly === true,
     trustedProxyHops: hops,
     trustedProxies,
@@ -369,6 +394,29 @@ function resolvePlatform(input: PlatformConfig | undefined, actorProviders: read
     stepUp: Object.freeze({ maxAgeSeconds, requireMfa: step.requireMfa !== false, minAssuranceLevel: step.minAssuranceLevel === 0 ? undefined : step.minAssuranceLevel }),
     supportGrantablePermissions: input.supportGrantablePermissions,
     engine: input.engine,
+  });
+}
+
+function resolveIntegrations(input: IntegrationsConfig | undefined): IntegrationsConfig | undefined {
+  if (input === undefined) return undefined;
+  if (typeof input !== "object" || input === null || !input.storage?.organizationKeys || !input.storage.scopes) throw new ServerConfigError("`integrations.storage` is required.");
+  const known = new Set(["storage", "keyPrefix", "acceptedPrefixes", "permissions", "requiredFeature", "limits"]);
+  for (const key of Object.keys(input)) if (!known.has(key)) throw new ServerConfigError(`integrations: unknown option "${key}".`);
+  try {
+    assertOrganizationKeyPrefix(input.keyPrefix);
+    for (const prefix of input.acceptedPrefixes ?? []) assertOrganizationKeyPrefix(prefix);
+  } catch (error) {
+    throw new ServerConfigError(`integrations: ${(error as Error).message}`);
+  }
+  return Object.freeze({ ...input });
+}
+
+function createKeyAuthenticator(input: IntegrationsConfig, organizations: UnioraStorage, now: (() => Date) | undefined): OrganizationKeyAuthenticator {
+  return createOrganizationKeyAuthenticator({
+    storage: input.storage,
+    prefixes: [input.keyPrefix, ...(input.acceptedPrefixes ?? [])],
+    ...(input.requiredFeature !== undefined ? { isOrganizationAllowed: (organizationId: string) => organizations.features.isEnabled(organizationId, input.requiredFeature!) } : {}),
+    ...(now ? { now } : {}),
   });
 }
 
