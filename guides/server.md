@@ -542,8 +542,9 @@ If your product sells "access by API", the Owner of each organization can create
 - the Owner's screen calls `POST /v1/organizations/:id/api-keys` (and list, read, edit, rotate, revoke) **with the user's own token** in `Uniora-Actor-Token`; an asserted user is refused with `403 actor_token_required`, because these routes hand out secrets;
 - your public API turns the key a customer sent into `{ organizationId, scopes }` with `POST /v1/organization-api-keys/verify` (always `200`; `valid: false` for anything wrong);
 - your backend records the events your customers' webhooks listen to with `POST /v1/organizations/:id/events`.
+- the Owner registers webhook endpoints for those events with `POST /v1/organizations/:id/webhook-endpoints` (and manages them, sends a test and sees the deliveries), again with their own token; this needs `webhooks: { storage, integrations: { catalog } }` too, and answers `501 organization_webhooks_not_configured` without it.
 
-The API client needs the scopes `integrations:read`, `integrations:write`, `organization-keys:verify` and `events:publish` as it uses them. Without `integrations` these routes answer `501 integrations_not_configured`. Requirements, an example for each form of use, the rules that surprise and how to adopt it: [Integrations](integrations.md#over-http-the-uniora-server); every route with executed examples: [the reference](server-api.md#integrations).
+The API client needs the scopes `integrations:read`, `integrations:write`, `organization-keys:verify` and `events:publish` as it uses them (`integrations:read` / `integrations:write` also cover the webhook endpoints). Without `integrations` these routes answer `501 integrations_not_configured`. Requirements, an example for each form of use, the rules that surprise and how to adopt it: [Integrations](integrations.md#over-http-the-uniora-server); every route with executed examples: [the reference](server-api.md#integrations).
 
 ### Invitations end to end
 

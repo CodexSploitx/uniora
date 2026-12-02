@@ -261,5 +261,6 @@ export async function integrationsOptions(backend: Backend, extra: Partial<NonNu
   await backend.integrations.scopes.register({ key: "invoices:write", description: "Create and edit invoices", group: "Billing", sensitive: true, implies: ["invoices:read"] });
   await backend.integrations.events.register({ type: "invoice.paid", description: "An invoice was paid", group: "Billing" });
   await backend.integrations.events.register({ type: "invoice.created", description: "An invoice was created", group: "Billing" });
-  return { integrations: { storage: backend.integrations, keyPrefix: "acme_live_", ...extra }, ...more };
+  // The endpoints of organizations: the worker is switched off so a test or an example never calls out.
+  return { integrations: { storage: backend.integrations, keyPrefix: "acme_live_", ...extra }, webhooks: { storage: backend.webhooks, run: false, integrations: { catalog: backend.integrations.events } }, ...more };
 }

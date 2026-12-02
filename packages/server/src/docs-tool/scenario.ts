@@ -213,6 +213,23 @@ export const STEPS: readonly Step[] = [
   step("events.publish", "The same id again: nothing is sent twice", { organizationId: ORG, type: "invoice.paid", id: "evt_inv_1001" }, 409),
   step("events.publish", "An event type that is not in your catalog is refused", { organizationId: ORG, type: "invoice.deleted" }, 404),
 
+  step("webhookEndpoints.create", "The Owner registers where their system wants to hear about invoices", { organizationId: ORG, url: "https://hooks.customer.example.com/acme", events: ["invoice.*"], description: "Accounting system" }, 201, { ...verified("owner"), save: "endpoint" }),
+  step("webhookEndpoints.create", "Plain http is refused (a customer's URL must be https and public)", { organizationId: ORG, url: "http://hooks.customer.example.com/acme", events: ["invoice.paid"] }, 400, verified("owner")),
+  step("webhookEndpoints.create", "An event that is not in your catalog is refused", { organizationId: ORG, url: "https://hooks.customer.example.com/other", events: ["payroll.run"] }, 404, verified("owner")),
+  step("webhookEndpoints.list", "The endpoints of the organization (never a secret)", { organizationId: ORG, limit: 10 }, 200, verified("owner")),
+  step("webhookEndpoints.get", "One endpoint", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+  step("webhookEndpoints.update", "Change what it receives, if it is still at the version we saw", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, events: ["invoice.paid"] }), 200, {
+    ...verified("owner"),
+    ifMatch: (c) => c.saved("endpoint").endpoint.version,
+  }),
+  step("webhookEndpoints.test", "Send a signed test event to check the receiver", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 201, { ...verified("owner"), save: "testDelivery" }),
+  step("webhookEndpoints.deliveries", "What was sent to it, newest first", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, limit: 10 }), 200, verified("owner")),
+  step("webhookEndpoints.requeueDelivery", "Only a delivery that failed for good can be sent again", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, deliveryId: c.saved("testDelivery").id }), 400, verified("owner")),
+  step("webhookEndpoints.disable", "Switch it off for a while", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+  step("webhookEndpoints.enable", "Switch it on again", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+  step("webhookEndpoints.rotateSecret", "A new signing secret; the old one keeps signing for a while", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id, graceSeconds: 3600 }), 200, verified("owner")),
+  step("webhookEndpoints.delete", "Delete it", (c) => ({ organizationId: ORG, endpointId: c.saved("endpoint").endpoint.id }), 200, verified("owner")),
+
   // The audit log, after all of it
   step("audit.list", "The newest entries of the audit log", { organizationId: ORG, limit: 4 }),
 

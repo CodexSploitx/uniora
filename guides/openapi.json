@@ -17387,6 +17387,3319 @@
         }
       }
     },
+    "/v1/organizations/{organizationId}/webhook-endpoints": {
+      "get": {
+        "operationId": "webhookEndpoints.list",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "List an organization's webhook endpoints",
+        "description": "Never a secret. Ordered by id. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:read",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "examples": [
+                25
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 600,
+              "minLength": 1,
+              "description": "The `nextCursor` of the previous page."
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "enabled",
+                "disabled"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "organizationId": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "url": {
+                            "type": "string",
+                            "maxLength": 2048
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "events": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 120
+                            },
+                            "maxItems": 100
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "enabled",
+                              "disabled"
+                            ]
+                          },
+                          "disabledReason": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "description": "`too_many_failures` or `too_many_pending` when the worker switched it off."
+                          },
+                          "disabledAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "consecutiveFailures": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "lastSuccessAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "lastFailureAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "createdBy": {
+                            "$ref": "#/components/schemas/Identity"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "organizationId",
+                          "url",
+                          "events",
+                          "status",
+                          "consecutiveFailures",
+                          "createdAt",
+                          "updatedAt",
+                          "createdBy",
+                          "version"
+                        ]
+                      },
+                      "maxItems": 1000
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 600,
+                      "description": "Pass it back as `cursor` for the next page; `null` on the last one."
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_cursor`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "webhookEndpoints.create",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Register a webhook endpoint for an organization",
+        "description": "The endpoint receives the events of YOUR catalog (never UNIORA's own) that happen in this organization and only in it. The answer carries the signing `secret` once. An organization can hold a limited number of endpoints. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "minLength": 8,
+                    "description": "Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send.",
+                    "examples": [
+                      "https://hooks.customer.example.com/acme"
+                    ]
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "minLength": 1,
+                      "examples": [
+                        "invoice.*"
+                      ]
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "description": "What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`)."
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "examples": [
+                      "Accounting system"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "events"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Where to read what was created, when it has an address."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "endpoint": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "organizationId": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "url": {
+                          "type": "string",
+                          "maxLength": 2048
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 120
+                          },
+                          "maxItems": 100
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "enabled",
+                            "disabled"
+                          ]
+                        },
+                        "disabledReason": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "description": "`too_many_failures` or `too_many_pending` when the worker switched it off."
+                        },
+                        "disabledAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "consecutiveFailures": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lastSuccessAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastFailureAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "organizationId",
+                        "url",
+                        "events",
+                        "status",
+                        "consecutiveFailures",
+                        "createdAt",
+                        "updatedAt",
+                        "createdBy",
+                        "version"
+                      ]
+                    },
+                    "secret": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "`whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it."
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "secret"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_json`, `invalid_request`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/webhook-endpoints/{endpointId}": {
+      "delete": {
+        "operationId": "webhookEndpoints.delete",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Delete a webhook endpoint",
+        "description": "Its deliveries go with it. Deleting what does not exist (or belongs to another organization) is `webhook_endpoint_not_found`. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "webhookEndpoints.get",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Read a webhook endpoint of an organization",
+        "description": "An endpoint of another organization answers `webhook_endpoint_not_found`, like one that does not exist. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:read",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "maxItems": 100
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "enabled",
+                        "disabled"
+                      ]
+                    },
+                    "disabledReason": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "description": "`too_many_failures` or `too_many_pending` when the worker switched it off."
+                    },
+                    "disabledAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "consecutiveFailures": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "lastSuccessAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "lastFailureAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "url",
+                    "events",
+                    "status",
+                    "consecutiveFailures",
+                    "createdAt",
+                    "updatedAt",
+                    "createdBy",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "webhookEndpoints.update",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Change a webhook endpoint's URL, events or description",
+        "description": "Only what is sent changes. A new URL is held to the same rules as a new endpoint. `description: null` clears it. Send `If-Match` with the version to refuse a stale edit. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "minLength": 8,
+                    "description": "Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send.",
+                    "examples": [
+                      "https://hooks.customer.example.com/acme"
+                    ]
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "minLength": 1,
+                      "examples": [
+                        "invoice.*"
+                      ]
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "description": "What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`)."
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 300,
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "maxItems": 100
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "enabled",
+                        "disabled"
+                      ]
+                    },
+                    "disabledReason": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "description": "`too_many_failures` or `too_many_pending` when the worker switched it off."
+                    },
+                    "disabledAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "consecutiveFailures": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "lastSuccessAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "lastFailureAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "url",
+                    "events",
+                    "status",
+                    "consecutiveFailures",
+                    "createdAt",
+                    "updatedAt",
+                    "createdBy",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_json`, `invalid_request`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/webhook-endpoints/{endpointId}/deliveries": {
+      "get": {
+        "operationId": "webhookEndpoints.deliveries",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "List the deliveries of a webhook endpoint",
+        "description": "Newest first. The stored error is sanitized: never the receiver's response body. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:read",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "examples": [
+                25
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 600,
+              "minLength": 1,
+              "description": "The `nextCursor` of the previous page."
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "delivered",
+                "dead"
+              ]
+            }
+          },
+          {
+            "name": "eventType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1,
+              "examples": [
+                "invoice.paid"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "seq": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
+                          "endpointId": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "eventId": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Also the `webhook-id` the receiver sees, the same on every retry."
+                          },
+                          "eventType": {
+                            "type": "string",
+                            "maxLength": 120
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "delivered",
+                              "dead"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "availableAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "deliveredAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "lastError": {
+                            "type": "string",
+                            "maxLength": 500,
+                            "description": "Sanitized: never the receiver's response body."
+                          },
+                          "lastHttpStatus": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "lastDurationMs": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "seq",
+                          "endpointId",
+                          "eventId",
+                          "eventType",
+                          "status",
+                          "attempts",
+                          "createdAt",
+                          "availableAt"
+                        ]
+                      },
+                      "maxItems": 1000
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 600,
+                      "description": "Pass it back as `cursor` for the next page; `null` on the last one."
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_cursor`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/webhook-endpoints/{endpointId}/deliveries/{deliveryId}/requeue": {
+      "post": {
+        "operationId": "webhookEndpoints.requeueDelivery",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Send a failed delivery again",
+        "description": "Only a `dead` delivery can be sent again; it goes back in the queue with its attempts reset. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The delivery.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a:evt_inv_1001"
+              ]
+            },
+            "description": "The delivery."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "endpointId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "eventId": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Also the `webhook-id` the receiver sees, the same on every retry."
+                    },
+                    "eventType": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "delivered",
+                        "dead"
+                      ]
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availableAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "deliveredAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "lastError": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "description": "Sanitized: never the receiver's response body."
+                    },
+                    "lastHttpStatus": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 999
+                    },
+                    "lastDurationMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "seq",
+                    "endpointId",
+                    "eventId",
+                    "eventType",
+                    "status",
+                    "attempts",
+                    "createdAt",
+                    "availableAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_delivery_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/webhook-endpoints/{endpointId}/disable": {
+      "post": {
+        "operationId": "webhookEndpoints.disable",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Switch a webhook endpoint off",
+        "description": "Deliveries wait while it is off and are sent when it is switched on again. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "maxItems": 100
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "enabled",
+                        "disabled"
+                      ]
+                    },
+                    "disabledReason": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "description": "`too_many_failures` or `too_many_pending` when the worker switched it off."
+                    },
+                    "disabledAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "consecutiveFailures": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "lastSuccessAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "lastFailureAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "url",
+                    "events",
+                    "status",
+                    "consecutiveFailures",
+                    "createdAt",
+                    "updatedAt",
+                    "createdBy",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/webhook-endpoints/{endpointId}/enable": {
+      "post": {
+        "operationId": "webhookEndpoints.enable",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Switch a webhook endpoint on",
+        "description": "Also clears the failures and the reason it was switched off. What waited is sent now. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "maxItems": 100
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "enabled",
+                        "disabled"
+                      ]
+                    },
+                    "disabledReason": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "description": "`too_many_failures` or `too_many_pending` when the worker switched it off."
+                    },
+                    "disabledAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "consecutiveFailures": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "lastSuccessAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "lastFailureAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "createdBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "url",
+                    "events",
+                    "status",
+                    "consecutiveFailures",
+                    "createdAt",
+                    "updatedAt",
+                    "createdBy",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/webhook-endpoints/{endpointId}/rotate-secret": {
+      "post": {
+        "operationId": "webhookEndpoints.rotateSecret",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Give a webhook endpoint a new signing secret",
+        "description": "The new secret signs from now on and is shown once; the old one keeps signing for `graceSeconds` (default 24 hours, at most 7 days, `0` stops it at once), so the receiver can switch without losing deliveries. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "graceSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 604800,
+                    "examples": [
+                      86400
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "endpoint": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "organizationId": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "url": {
+                          "type": "string",
+                          "maxLength": 2048
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 120
+                          },
+                          "maxItems": 100
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "enabled",
+                            "disabled"
+                          ]
+                        },
+                        "disabledReason": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "description": "`too_many_failures` or `too_many_pending` when the worker switched it off."
+                        },
+                        "disabledAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "consecutiveFailures": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lastSuccessAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastFailureAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdBy": {
+                          "$ref": "#/components/schemas/Identity"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "organizationId",
+                        "url",
+                        "events",
+                        "status",
+                        "consecutiveFailures",
+                        "createdAt",
+                        "updatedAt",
+                        "createdBy",
+                        "version"
+                      ]
+                    },
+                    "secret": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "`whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it."
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "secret"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_json`, `invalid_request`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/webhook-endpoints/{endpointId}/test": {
+      "post": {
+        "operationId": "webhookEndpoints.test",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Send a test event to a webhook endpoint",
+        "description": "Queues a signed `webhook.test` event so the person can check their receiver; the delivery is sent by the worker like any other and shows in the deliveries. Refused while too many deliveries wait. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "integrations:write",
+        "x-uniora-delegated": true,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "name": "endpointId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The webhook endpoint.",
+              "examples": [
+                "whe_3f9a1c2d4e5b6a7c8d9e0f1a"
+              ]
+            },
+            "description": "The webhook endpoint."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/ActorSubject"
+          },
+          {
+            "$ref": "#/components/parameters/ActorProvider"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Where to read what was created, when it has an address."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "endpointId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "eventId": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Also the `webhook-id` the receiver sees, the same on every retry."
+                    },
+                    "eventType": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "delivered",
+                        "dead"
+                      ]
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "availableAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "deliveredAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "lastError": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "description": "Sanitized: never the receiver's response body."
+                    },
+                    "lastHttpStatus": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 999
+                    },
+                    "lastDurationMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "seq",
+                    "endpointId",
+                    "eventId",
+                    "eventType",
+                    "status",
+                    "attempts",
+                    "createdAt",
+                    "availableAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `integration_feature_disabled`, `invalid_request`, `unexpected_body`, `webhook_endpoint_limit`, `webhook_events_invalid`, `webhook_invalid`, `webhook_url_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `integration_event_unknown`, `organization_not_found`, `webhook_endpoint_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `webhook_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `actor_token_unsupported`, `integrations_not_configured`, `organization_webhooks_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/permissions": {
       "get": {
         "operationId": "permissions.list",

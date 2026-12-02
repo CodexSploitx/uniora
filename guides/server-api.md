@@ -50,7 +50,7 @@ Errors are `application/problem+json` (RFC 9457):
 | 422 | `idempotency_key_reused` | The key was used for a different request. |
 | 429 | `rate_limited` | Too many requests, per key or per source after failed authentications. `Retry-After` says when. |
 | 500 | `internal_error` | A bug or a failure of the server. Nothing was exposed; quote the `requestId`. |
-| 501 | `actor_token_unsupported`, `invitations_not_configured`, `integrations_not_configured` | Not available in this deployment (no identity provider configured, or no invitations, or no integrations). |
+| 501 | `actor_token_unsupported`, `invitations_not_configured`, `integrations_not_configured`, `organization_webhooks_not_configured` | Not available in this deployment (no identity provider configured, or no invitations, or no integrations, or no webhooks for organizations). |
 | 503 | `overloaded`, `timeout`, `unavailable`, `read_only`, `actor_token_unavailable` | The server cannot take this now. `Retry-After` when it knows. |
 
 ## Scopes
@@ -157,6 +157,17 @@ Errors are `application/problem+json` (RFC 9457):
   - [`POST /v1/organizations/:organizationId/api-keys/:keyId/revoke`](#organizationkeys-revoke): Revoke an API key
   - [`POST /v1/organization-api-keys/verify`](#organizationkeys-verify): Check an API key that one of your customers sent you
   - [`POST /v1/organizations/:organizationId/events`](#events-publish): Record an event of your application for an organization
+  - [`GET /v1/organizations/:organizationId/webhook-endpoints`](#webhookendpoints-list): List an organization's webhook endpoints
+  - [`POST /v1/organizations/:organizationId/webhook-endpoints`](#webhookendpoints-create): Register a webhook endpoint for an organization
+  - [`GET /v1/organizations/:organizationId/webhook-endpoints/:endpointId`](#webhookendpoints-get): Read a webhook endpoint of an organization
+  - [`PATCH /v1/organizations/:organizationId/webhook-endpoints/:endpointId`](#webhookendpoints-update): Change a webhook endpoint's URL, events or description
+  - [`POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/disable`](#webhookendpoints-disable): Switch a webhook endpoint off
+  - [`POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/enable`](#webhookendpoints-enable): Switch a webhook endpoint on
+  - [`POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/rotate-secret`](#webhookendpoints-rotatesecret): Give a webhook endpoint a new signing secret
+  - [`DELETE /v1/organizations/:organizationId/webhook-endpoints/:endpointId`](#webhookendpoints-delete): Delete a webhook endpoint
+  - [`POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/test`](#webhookendpoints-test): Send a test event to a webhook endpoint
+  - [`GET /v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries`](#webhookendpoints-deliveries): List the deliveries of a webhook endpoint
+  - [`POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries/:deliveryId/requeue`](#webhookendpoints-requeuedelivery): Send a failed delivery again
 - **Platform**
   - [`GET /v1/platform/roles`](#platformroles-list): List platform roles
   - [`POST /v1/platform/roles`](#platformroles-create): Create a platform role
@@ -7439,7 +7450,7 @@ HTTP/1.1 200 OK
 
 ## Integrations
 
-The scopes and events your application declared for its organizations, the API keys the Owner of an organization gives to their own software, and the events you record for their webhooks.
+The scopes and events your application declared for its organizations, the API keys the Owner of an organization gives to their own software, the webhook endpoints they register, and the events you record for them.
 
 ### `GET /v1/integration/scopes`  <a id="integrations-scopes-list"></a>
 
@@ -8644,6 +8655,1199 @@ HTTP/1.1 404 Not Found
 }
 ```
 
+### `GET /v1/organizations/:organizationId/webhook-endpoints`  <a id="webhookendpoints-list"></a>
+
+**List an organization's webhook endpoints** · operation `webhookEndpoints.list`
+
+Never a secret. Ordered by id. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:read` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** no
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `limit` | integer (1–1000) | no | (query) |
+| `cursor` | string (1–600 chars) | no | (query) The `nextCursor` of the previous page. |
+| `status` | `enabled` \| `disabled` | no | (query) |
+
+Delegated calls also say who they speak for, in one of two ways: `Uniora-Actor-Token` (the user's own token from your identity provider, verified by the server) or `Uniora-Actor-Subject` (asserted, percent-encoded; with `Uniora-Actor-Provider` when your server has no default label).
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `items` | array (≤ 1000) |  |
+| `items[].id` | string (≤ 200 chars) |  |
+| `items[].organizationId` | string (≤ 200 chars) |  |
+| `items[].url` | string (≤ 2048 chars) |  |
+| `items[].description` | string (≤ 300 chars), may be absent |  |
+| `items[].events` | array (≤ 100) |  |
+| `items[].status` | `enabled` \| `disabled` |  |
+| `items[].disabledReason` | string (≤ 300 chars), may be absent | `too_many_failures` or `too_many_pending` when the worker switched it off. |
+| `items[].disabledAt` | string (date-time), may be absent |  |
+| `items[].consecutiveFailures` | integer (0–…) |  |
+| `items[].lastSuccessAt` | string (date-time), may be absent |  |
+| `items[].lastFailureAt` | string (date-time), may be absent |  |
+| `items[].createdAt` | string (date-time) |  |
+| `items[].updatedAt` | string (date-time) |  |
+| `items[].createdBy` | object |  |
+| `items[].createdBy.provider` | string (≤ 200 chars) |  |
+| `items[].createdBy.subject` | string (≤ 500 chars) |  |
+| `items[].version` | integer (1–…) |  |
+| `nextCursor` | string (≤ 600 chars) or `null` | Pass it back as `cursor` for the next page; `null` on the last one. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `invalid_cursor`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: The endpoints of the organization (never a secret)**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints?limit=10" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.list(
+  { organizationId: "org_acme", limit: 10 },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "items": [
+    {
+      "id": "whe_EXAMPLEENDPT01",
+      "organizationId": "org_acme",
+      "url": "https://hooks.customer.example.com/acme",
+      "description": "Accounting system",
+      "events": [
+        "invoice.*"
+      ],
+      "status": "enabled",
+      "consecutiveFailures": 0,
+      "createdAt": "2026-03-02T11:52:00.000Z",
+      "updatedAt": "2026-03-02T11:53:00.000Z",
+      "createdBy": {
+        "provider": "main",
+        "subject": "owner"
+      },
+      "version": 1
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### `POST /v1/organizations/:organizationId/webhook-endpoints`  <a id="webhookendpoints-create"></a>
+
+**Register a webhook endpoint for an organization** · operation `webhookEndpoints.create`
+
+The endpoint receives the events of YOUR catalog (never UNIORA's own) that happen in this organization and only in it. The answer carries the signing `secret` once. An organization can hold a limited number of endpoints. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `url` | string (8–2048 chars) | yes | Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send. |
+| `events` | array (≤ 100) | yes | What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`). |
+| `description` | string (1–300 chars) | no |  |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `201`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `endpoint` | object |  |
+| `endpoint.id` | string (≤ 200 chars) |  |
+| `endpoint.organizationId` | string (≤ 200 chars) |  |
+| `endpoint.url` | string (≤ 2048 chars) |  |
+| `endpoint.description` | string (≤ 300 chars), may be absent |  |
+| `endpoint.events` | array (≤ 100) |  |
+| `endpoint.status` | `enabled` \| `disabled` |  |
+| `endpoint.disabledReason` | string (≤ 300 chars), may be absent | `too_many_failures` or `too_many_pending` when the worker switched it off. |
+| `endpoint.disabledAt` | string (date-time), may be absent |  |
+| `endpoint.consecutiveFailures` | integer (0–…) |  |
+| `endpoint.lastSuccessAt` | string (date-time), may be absent |  |
+| `endpoint.lastFailureAt` | string (date-time), may be absent |  |
+| `endpoint.createdAt` | string (date-time) |  |
+| `endpoint.updatedAt` | string (date-time) |  |
+| `endpoint.createdBy` | object |  |
+| `endpoint.createdBy.provider` | string (≤ 200 chars) |  |
+| `endpoint.createdBy.subject` | string (≤ 500 chars) |  |
+| `endpoint.version` | integer (1–…) |  |
+| `secret` | string (≤ 200 chars) | `whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: The Owner registers where their system wants to hear about invoices**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://hooks.customer.example.com/acme",
+    "events": [
+      "invoice.*"
+    ],
+    "description": "Accounting system"
+  }'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.create(
+  {
+    organizationId: "org_acme",
+    url: "https://hooks.customer.example.com/acme",
+    events: ["invoice.*"],
+    description: "Accounting system",
+  },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 201 Created
+ETag: "1"
+Location: /v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01
+
+{
+  "endpoint": {
+    "id": "whe_EXAMPLEENDPT01",
+    "organizationId": "org_acme",
+    "url": "https://hooks.customer.example.com/acme",
+    "description": "Accounting system",
+    "events": [
+      "invoice.*"
+    ],
+    "status": "enabled",
+    "consecutiveFailures": 0,
+    "createdAt": "2026-03-02T11:54:00.000Z",
+    "updatedAt": "2026-03-02T11:55:00.000Z",
+    "createdBy": {
+      "provider": "main",
+      "subject": "owner"
+    },
+    "version": 1
+  },
+  "secret": "whsec_EXAMPLESECRET01AAAAAAAAAAAAAAAAAAAAAA="
+}
+```
+
+**Example: Plain http is refused (a customer's URL must be https and public)**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "http://hooks.customer.example.com/acme",
+    "events": [
+      "invoice.paid"
+    ]
+  }'
+```
+
+```ts
+await uniora.webhookEndpoints.create(
+  {
+    organizationId: "org_acme",
+    url: "http://hooks.customer.example.com/acme",
+    events: ["invoice.paid"],
+  },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 400 Bad Request
+
+{
+  "type": "urn:uniora:error:webhook_url_invalid",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "webhook_url_invalid",
+  "requestId": "req_xxxxxxxxxxxxxx16"
+}
+```
+
+**Example: An event that is not in your catalog is refused**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://hooks.customer.example.com/other",
+    "events": [
+      "payroll.run"
+    ]
+  }'
+```
+
+```ts
+await uniora.webhookEndpoints.create(
+  {
+    organizationId: "org_acme",
+    url: "https://hooks.customer.example.com/other",
+    events: ["payroll.run"],
+  },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 404 Not Found
+
+{
+  "type": "urn:uniora:error:integration_event_unknown",
+  "title": "Not Found",
+  "status": 404,
+  "code": "integration_event_unknown",
+  "requestId": "req_xxxxxxxxxxxxxx17"
+}
+```
+
+### `GET /v1/organizations/:organizationId/webhook-endpoints/:endpointId`  <a id="webhookendpoints-get"></a>
+
+**Read a webhook endpoint of an organization** · operation `webhookEndpoints.get`
+
+An endpoint of another organization answers `webhook_endpoint_not_found`, like one that does not exist. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:read` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** no
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+
+Delegated calls also say who they speak for, in one of two ways: `Uniora-Actor-Token` (the user's own token from your identity provider, verified by the server) or `Uniora-Actor-Subject` (asserted, percent-encoded; with `Uniora-Actor-Provider` when your server has no default label).
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string (≤ 200 chars) |  |
+| `organizationId` | string (≤ 200 chars) |  |
+| `url` | string (≤ 2048 chars) |  |
+| `description` | string (≤ 300 chars), may be absent |  |
+| `events` | array (≤ 100) |  |
+| `status` | `enabled` \| `disabled` |  |
+| `disabledReason` | string (≤ 300 chars), may be absent | `too_many_failures` or `too_many_pending` when the worker switched it off. |
+| `disabledAt` | string (date-time), may be absent |  |
+| `consecutiveFailures` | integer (0–…) |  |
+| `lastSuccessAt` | string (date-time), may be absent |  |
+| `lastFailureAt` | string (date-time), may be absent |  |
+| `createdAt` | string (date-time) |  |
+| `updatedAt` | string (date-time) |  |
+| `createdBy` | object |  |
+| `createdBy.provider` | string (≤ 200 chars) |  |
+| `createdBy.subject` | string (≤ 500 chars) |  |
+| `version` | integer (1–…) |  |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: One endpoint**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.get(
+  { organizationId: "org_acme", endpointId: "whe_EXAMPLEENDPT01" },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "1"
+
+{
+  "id": "whe_EXAMPLEENDPT01",
+  "organizationId": "org_acme",
+  "url": "https://hooks.customer.example.com/acme",
+  "description": "Accounting system",
+  "events": [
+    "invoice.*"
+  ],
+  "status": "enabled",
+  "consecutiveFailures": 0,
+  "createdAt": "2026-03-02T11:56:00.000Z",
+  "updatedAt": "2026-03-02T11:57:00.000Z",
+  "createdBy": {
+    "provider": "main",
+    "subject": "owner"
+  },
+  "version": 1
+}
+```
+
+### `PATCH /v1/organizations/:organizationId/webhook-endpoints/:endpointId`  <a id="webhookendpoints-update"></a>
+
+**Change a webhook endpoint's URL, events or description** · operation `webhookEndpoints.update`
+
+Only what is sent changes. A new URL is held to the same rules as a new endpoint. `description: null` clears it. Send `If-Match` with the version to refuse a stale edit. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **`If-Match`:** send the version you last saw; a stale one is a `412` and nothing changes
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+| `url` | string (8–2048 chars) | no | Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send. |
+| `events` | array (≤ 100) | no | What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`). |
+| `description` | string (1–300 chars) or `null` | no |  |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string (≤ 200 chars) |  |
+| `organizationId` | string (≤ 200 chars) |  |
+| `url` | string (≤ 2048 chars) |  |
+| `description` | string (≤ 300 chars), may be absent |  |
+| `events` | array (≤ 100) |  |
+| `status` | `enabled` \| `disabled` |  |
+| `disabledReason` | string (≤ 300 chars), may be absent | `too_many_failures` or `too_many_pending` when the worker switched it off. |
+| `disabledAt` | string (date-time), may be absent |  |
+| `consecutiveFailures` | integer (0–…) |  |
+| `lastSuccessAt` | string (date-time), may be absent |  |
+| `lastFailureAt` | string (date-time), may be absent |  |
+| `createdAt` | string (date-time) |  |
+| `updatedAt` | string (date-time) |  |
+| `createdBy` | object |  |
+| `createdBy.provider` | string (≤ 200 chars) |  |
+| `createdBy.subject` | string (≤ 500 chars) |  |
+| `version` | integer (1–…) |  |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: Change what it receives, if it is still at the version we saw**
+
+```bash
+curl -X PATCH "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'If-Match: "1"' \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "events": [
+      "invoice.paid"
+    ]
+  }'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.update(
+  {
+    organizationId: "org_acme",
+    endpointId: "whe_EXAMPLEENDPT01",
+    events: ["invoice.paid"],
+  },
+  { actor: { token: userToken }, ifMatch: 1 },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "2"
+
+{
+  "id": "whe_EXAMPLEENDPT01",
+  "organizationId": "org_acme",
+  "url": "https://hooks.customer.example.com/acme",
+  "description": "Accounting system",
+  "events": [
+    "invoice.paid"
+  ],
+  "status": "enabled",
+  "consecutiveFailures": 0,
+  "createdAt": "2026-03-02T11:58:00.000Z",
+  "updatedAt": "2026-03-02T11:59:00.000Z",
+  "createdBy": {
+    "provider": "main",
+    "subject": "owner"
+  },
+  "version": 2
+}
+```
+
+### `POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/disable`  <a id="webhookendpoints-disable"></a>
+
+**Switch a webhook endpoint off** · operation `webhookEndpoints.disable`
+
+Deliveries wait while it is off and are sent when it is switched on again. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string (≤ 200 chars) |  |
+| `organizationId` | string (≤ 200 chars) |  |
+| `url` | string (≤ 2048 chars) |  |
+| `description` | string (≤ 300 chars), may be absent |  |
+| `events` | array (≤ 100) |  |
+| `status` | `enabled` \| `disabled` |  |
+| `disabledReason` | string (≤ 300 chars), may be absent | `too_many_failures` or `too_many_pending` when the worker switched it off. |
+| `disabledAt` | string (date-time), may be absent |  |
+| `consecutiveFailures` | integer (0–…) |  |
+| `lastSuccessAt` | string (date-time), may be absent |  |
+| `lastFailureAt` | string (date-time), may be absent |  |
+| `createdAt` | string (date-time) |  |
+| `updatedAt` | string (date-time) |  |
+| `createdBy` | object |  |
+| `createdBy.provider` | string (≤ 200 chars) |  |
+| `createdBy.subject` | string (≤ 500 chars) |  |
+| `version` | integer (1–…) |  |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: Switch it off for a while**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01/disable" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.disable(
+  { organizationId: "org_acme", endpointId: "whe_EXAMPLEENDPT01" },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "3"
+
+{
+  "id": "whe_EXAMPLEENDPT01",
+  "organizationId": "org_acme",
+  "url": "https://hooks.customer.example.com/acme",
+  "description": "Accounting system",
+  "events": [
+    "invoice.paid"
+  ],
+  "status": "disabled",
+  "disabledReason": "disabled by the organization",
+  "disabledAt": "2026-03-02T12:00:00.000Z",
+  "consecutiveFailures": 0,
+  "createdAt": "2026-03-02T12:01:00.000Z",
+  "updatedAt": "2026-03-02T12:02:00.000Z",
+  "createdBy": {
+    "provider": "main",
+    "subject": "owner"
+  },
+  "version": 3
+}
+```
+
+### `POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/enable`  <a id="webhookendpoints-enable"></a>
+
+**Switch a webhook endpoint on** · operation `webhookEndpoints.enable`
+
+Also clears the failures and the reason it was switched off. What waited is sent now. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string (≤ 200 chars) |  |
+| `organizationId` | string (≤ 200 chars) |  |
+| `url` | string (≤ 2048 chars) |  |
+| `description` | string (≤ 300 chars), may be absent |  |
+| `events` | array (≤ 100) |  |
+| `status` | `enabled` \| `disabled` |  |
+| `disabledReason` | string (≤ 300 chars), may be absent | `too_many_failures` or `too_many_pending` when the worker switched it off. |
+| `disabledAt` | string (date-time), may be absent |  |
+| `consecutiveFailures` | integer (0–…) |  |
+| `lastSuccessAt` | string (date-time), may be absent |  |
+| `lastFailureAt` | string (date-time), may be absent |  |
+| `createdAt` | string (date-time) |  |
+| `updatedAt` | string (date-time) |  |
+| `createdBy` | object |  |
+| `createdBy.provider` | string (≤ 200 chars) |  |
+| `createdBy.subject` | string (≤ 500 chars) |  |
+| `version` | integer (1–…) |  |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: Switch it on again**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01/enable" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.enable(
+  { organizationId: "org_acme", endpointId: "whe_EXAMPLEENDPT01" },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "4"
+
+{
+  "id": "whe_EXAMPLEENDPT01",
+  "organizationId": "org_acme",
+  "url": "https://hooks.customer.example.com/acme",
+  "description": "Accounting system",
+  "events": [
+    "invoice.paid"
+  ],
+  "status": "enabled",
+  "consecutiveFailures": 0,
+  "createdAt": "2026-03-02T12:03:00.000Z",
+  "updatedAt": "2026-03-02T12:04:00.000Z",
+  "createdBy": {
+    "provider": "main",
+    "subject": "owner"
+  },
+  "version": 4
+}
+```
+
+### `POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/rotate-secret`  <a id="webhookendpoints-rotatesecret"></a>
+
+**Give a webhook endpoint a new signing secret** · operation `webhookEndpoints.rotateSecret`
+
+The new secret signs from now on and is shown once; the old one keeps signing for `graceSeconds` (default 24 hours, at most 7 days, `0` stops it at once), so the receiver can switch without losing deliveries. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+| `graceSeconds` | integer (0–604800) | no |  |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `endpoint` | object |  |
+| `endpoint.id` | string (≤ 200 chars) |  |
+| `endpoint.organizationId` | string (≤ 200 chars) |  |
+| `endpoint.url` | string (≤ 2048 chars) |  |
+| `endpoint.description` | string (≤ 300 chars), may be absent |  |
+| `endpoint.events` | array (≤ 100) |  |
+| `endpoint.status` | `enabled` \| `disabled` |  |
+| `endpoint.disabledReason` | string (≤ 300 chars), may be absent | `too_many_failures` or `too_many_pending` when the worker switched it off. |
+| `endpoint.disabledAt` | string (date-time), may be absent |  |
+| `endpoint.consecutiveFailures` | integer (0–…) |  |
+| `endpoint.lastSuccessAt` | string (date-time), may be absent |  |
+| `endpoint.lastFailureAt` | string (date-time), may be absent |  |
+| `endpoint.createdAt` | string (date-time) |  |
+| `endpoint.updatedAt` | string (date-time) |  |
+| `endpoint.createdBy` | object |  |
+| `endpoint.createdBy.provider` | string (≤ 200 chars) |  |
+| `endpoint.createdBy.subject` | string (≤ 500 chars) |  |
+| `endpoint.version` | integer (1–…) |  |
+| `secret` | string (≤ 200 chars) | `whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: A new signing secret; the old one keeps signing for a while**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01/rotate-secret" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "graceSeconds": 3600
+  }'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.rotateSecret(
+  {
+    organizationId: "org_acme",
+    endpointId: "whe_EXAMPLEENDPT01",
+    graceSeconds: 3600,
+  },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "5"
+
+{
+  "endpoint": {
+    "id": "whe_EXAMPLEENDPT01",
+    "organizationId": "org_acme",
+    "url": "https://hooks.customer.example.com/acme",
+    "description": "Accounting system",
+    "events": [
+      "invoice.paid"
+    ],
+    "status": "enabled",
+    "consecutiveFailures": 0,
+    "createdAt": "2026-03-02T12:05:00.000Z",
+    "updatedAt": "2026-03-02T12:06:00.000Z",
+    "createdBy": {
+      "provider": "main",
+      "subject": "owner"
+    },
+    "version": 5
+  },
+  "secret": "whsec_EXAMPLESECRET02AAAAAAAAAAAAAAAAAAAAAA="
+}
+```
+
+### `DELETE /v1/organizations/:organizationId/webhook-endpoints/:endpointId`  <a id="webhookendpoints-delete"></a>
+
+**Delete a webhook endpoint** · operation `webhookEndpoints.delete`
+
+Its deliveries go with it. Deleting what does not exist (or belongs to another organization) is `webhook_endpoint_not_found`. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `deleted` | boolean |  |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: Delete it**
+
+```bash
+curl -X DELETE "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.delete(
+  { organizationId: "org_acme", endpointId: "whe_EXAMPLEENDPT01" },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "deleted": true
+}
+```
+
+### `POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/test`  <a id="webhookendpoints-test"></a>
+
+**Send a test event to a webhook endpoint** · operation `webhookEndpoints.test`
+
+Queues a signed `webhook.test` event so the person can check their receiver; the delivery is sent by the worker like any other and shows in the deliveries. Refused while too many deliveries wait. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `201`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string (≤ 300 chars) |  |
+| `seq` | integer (1–…) |  |
+| `endpointId` | string (≤ 200 chars) |  |
+| `eventId` | string (≤ 200 chars) | Also the `webhook-id` the receiver sees, the same on every retry. |
+| `eventType` | string (≤ 120 chars) |  |
+| `status` | `pending` \| `delivered` \| `dead` |  |
+| `attempts` | integer (0–…) |  |
+| `createdAt` | string (date-time) |  |
+| `availableAt` | string (date-time) |  |
+| `deliveredAt` | string (date-time), may be absent |  |
+| `lastError` | string (≤ 500 chars), may be absent | Sanitized: never the receiver's response body. |
+| `lastHttpStatus` | integer (0–999), may be absent |  |
+| `lastDurationMs` | integer (0–…), may be absent |  |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: Send a signed test event to check the receiver**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01/test" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.test(
+  { organizationId: "org_acme", endpointId: "whe_EXAMPLEENDPT01" },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 201 Created
+
+{
+  "id": "whe_EXAMPLEENDPT01:evt_test_EXAMPLE0001",
+  "seq": 1,
+  "endpointId": "whe_EXAMPLEENDPT01",
+  "eventId": "evt_test_EXAMPLE0001",
+  "eventType": "webhook.test",
+  "status": "pending",
+  "attempts": 0,
+  "createdAt": "2026-03-02T12:07:00.000Z",
+  "availableAt": "2026-03-02T12:08:00.000Z"
+}
+```
+
+### `GET /v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries`  <a id="webhookendpoints-deliveries"></a>
+
+**List the deliveries of a webhook endpoint** · operation `webhookEndpoints.deliveries`
+
+Newest first. The stored error is sanitized: never the receiver's response body. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:read` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** no
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+| `limit` | integer (1–1000) | no | (query) |
+| `cursor` | string (1–600 chars) | no | (query) The `nextCursor` of the previous page. |
+| `status` | `pending` \| `delivered` \| `dead` | no | (query) |
+| `eventType` | string (1–120 chars) | no | (query) |
+
+Delegated calls also say who they speak for, in one of two ways: `Uniora-Actor-Token` (the user's own token from your identity provider, verified by the server) or `Uniora-Actor-Subject` (asserted, percent-encoded; with `Uniora-Actor-Provider` when your server has no default label).
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `items` | array (≤ 1000) |  |
+| `items[].id` | string (≤ 300 chars) |  |
+| `items[].seq` | integer (1–…) |  |
+| `items[].endpointId` | string (≤ 200 chars) |  |
+| `items[].eventId` | string (≤ 200 chars) | Also the `webhook-id` the receiver sees, the same on every retry. |
+| `items[].eventType` | string (≤ 120 chars) |  |
+| `items[].status` | `pending` \| `delivered` \| `dead` |  |
+| `items[].attempts` | integer (0–…) |  |
+| `items[].createdAt` | string (date-time) |  |
+| `items[].availableAt` | string (date-time) |  |
+| `items[].deliveredAt` | string (date-time), may be absent |  |
+| `items[].lastError` | string (≤ 500 chars), may be absent | Sanitized: never the receiver's response body. |
+| `items[].lastHttpStatus` | integer (0–999), may be absent |  |
+| `items[].lastDurationMs` | integer (0–…), may be absent |  |
+| `nextCursor` | string (≤ 600 chars) or `null` | Pass it back as `cursor` for the next page; `null` on the last one. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `invalid_cursor`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: What was sent to it, newest first**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01/deliveries?limit=10" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+const result = await uniora.webhookEndpoints.deliveries(
+  {
+    organizationId: "org_acme",
+    endpointId: "whe_EXAMPLEENDPT01",
+    limit: 10,
+  },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "items": [
+    {
+      "id": "whe_EXAMPLEENDPT01:evt_test_EXAMPLE0001",
+      "seq": 1,
+      "endpointId": "whe_EXAMPLEENDPT01",
+      "eventId": "evt_test_EXAMPLE0001",
+      "eventType": "webhook.test",
+      "status": "pending",
+      "attempts": 0,
+      "createdAt": "2026-03-02T12:09:00.000Z",
+      "availableAt": "2026-03-02T12:10:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### `POST /v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries/:deliveryId/requeue`  <a id="webhookendpoints-requeuedelivery"></a>
+
+**Send a failed delivery again** · operation `webhookEndpoints.requeueDelivery`
+
+Only a `dead` delivery can be sent again; it goes back in the queue with its attempts reset. A delegated call: it speaks for the end user in `Uniora-Actor-Token` (their own token from your identity provider: an asserted `Uniora-Actor-Subject` is never enough for this route), and succeeds only if that user holds the permission in the organization.
+
+- **Scope:** `integrations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
+- **Kind:** delegated (speaks for an end user)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `endpointId` | string (1–200 chars) | yes | (in the path) The webhook endpoint. |
+| `deliveryId` | string (1–200 chars) | yes | (in the path) The delivery. |
+
+This delegated call speaks for the end user in `Uniora-Actor-Token`: their own token from your identity provider, verified by the server. An asserted `Uniora-Actor-Subject` is never enough for it (`403 actor_token_required`), because it hands out secrets or changes who can reach the organization.
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string (≤ 300 chars) |  |
+| `seq` | integer (1–…) |  |
+| `endpointId` | string (≤ 200 chars) |  |
+| `eventId` | string (≤ 200 chars) | Also the `webhook-id` the receiver sees, the same on every retry. |
+| `eventType` | string (≤ 120 chars) |  |
+| `status` | `pending` \| `delivered` \| `dead` |  |
+| `attempts` | integer (0–…) |  |
+| `createdAt` | string (date-time) |  |
+| `availableAt` | string (date-time) |  |
+| `deliveredAt` | string (date-time), may be absent |  |
+| `lastError` | string (≤ 500 chars), may be absent | Sanitized: never the receiver's response body. |
+| `lastHttpStatus` | integer (0–999), may be absent |  |
+| `lastDurationMs` | integer (0–…), may be absent |  |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `actor_required`
+- `400` `identity_provider_required`
+- `400` `identity_provider_reserved`
+- `400` `integration_feature_disabled`
+- `400` `webhook_endpoint_limit`
+- `400` `webhook_events_invalid`
+- `400` `webhook_invalid`
+- `400` `webhook_url_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `integration_event_unknown`
+- `404` `organization_not_found`
+- `404` `webhook_delivery_not_found`
+- `404` `webhook_endpoint_not_found`
+- `412` `webhook_version_conflict`
+- `501` `actor_token_unsupported`
+- `501` `integrations_not_configured`
+- `501` `organization_webhooks_not_configured`
+
+**Example: Only a delivery that failed for good can be sent again**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01/deliveries/whe_EXAMPLEENDPT01%3Aevt_test_EXAMPLE0001/requeue" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the user'\''s token from your identity provider>'
+```
+
+```ts
+await uniora.webhookEndpoints.requeueDelivery(
+  {
+    organizationId: "org_acme",
+    endpointId: "whe_EXAMPLEENDPT01",
+    deliveryId: "whe_EXAMPLEENDPT01:evt_test_EXAMPLE0001",
+  },
+  { actor: { token: userToken } },
+);
+```
+
+```http
+HTTP/1.1 400 Bad Request
+
+{
+  "type": "urn:uniora:error:webhook_invalid",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "webhook_invalid",
+  "requestId": "req_xxxxxxxxxxxxxx18"
+}
+```
+
 ## Platform
 
 Administer the platform itself: staff roles and members, organization status and support access. The operator's own token and a recent second factor.
@@ -8719,8 +9923,8 @@ HTTP/1.1 200 OK
         "platform.*"
       ],
       "isSystem": true,
-      "createdAt": "2026-03-02T11:52:00.000Z",
-      "updatedAt": "2026-03-02T11:53:00.000Z",
+      "createdAt": "2026-03-02T12:11:00.000Z",
+      "updatedAt": "2026-03-02T12:12:00.000Z",
       "version": 1
     }
   ],
@@ -8813,7 +10017,7 @@ HTTP/1.1 428 Precondition Required
   "title": "Precondition Required",
   "status": 428,
   "code": "platform_step_up_required",
-  "requestId": "req_xxxxxxxxxxxxxx16"
+  "requestId": "req_xxxxxxxxxxxxxx19"
 }
 ```
 
@@ -8858,8 +10062,8 @@ ETag: "1"
     "platform.support.grant"
   ],
   "isSystem": false,
-  "createdAt": "2026-03-02T11:54:00.000Z",
-  "updatedAt": "2026-03-02T11:55:00.000Z",
+  "createdAt": "2026-03-02T12:13:00.000Z",
+  "updatedAt": "2026-03-02T12:14:00.000Z",
   "version": 1
 }
 ```
@@ -8955,8 +10159,8 @@ ETag: "2"
     "platform.support.grant"
   ],
   "isSystem": false,
-  "createdAt": "2026-03-02T11:56:00.000Z",
-  "updatedAt": "2026-03-02T11:57:00.000Z",
+  "createdAt": "2026-03-02T12:15:00.000Z",
+  "updatedAt": "2026-03-02T12:16:00.000Z",
   "version": 2
 }
 ```
@@ -9104,8 +10308,8 @@ HTTP/1.1 200 OK
       "roleIds": [
         "00000000-0000-4000-8000-000000000017"
       ],
-      "createdAt": "2026-03-02T11:58:00.000Z",
-      "updatedAt": "2026-03-02T11:59:00.000Z",
+      "createdAt": "2026-03-02T12:17:00.000Z",
+      "updatedAt": "2026-03-02T12:18:00.000Z",
       "addedBy": {
         "provider": "staff",
         "subject": "root"
@@ -9211,8 +10415,8 @@ ETag: "1"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:00:00.000Z",
-  "updatedAt": "2026-03-02T12:01:00.000Z",
+  "createdAt": "2026-03-02T12:19:00.000Z",
+  "updatedAt": "2026-03-02T12:20:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
@@ -9313,14 +10517,14 @@ ETag: "2"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:02:00.000Z",
-  "updatedAt": "2026-03-02T12:03:00.000Z",
+  "createdAt": "2026-03-02T12:21:00.000Z",
+  "updatedAt": "2026-03-02T12:22:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:04:00.000Z",
+    "at": "2026-03-02T12:23:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -9356,7 +10560,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "forbidden",
-  "requestId": "req_xxxxxxxxxxxxxx17"
+  "requestId": "req_xxxxxxxxxxxxxx2x"
 }
 ```
 
@@ -9445,14 +10649,14 @@ ETag: "3"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:05:00.000Z",
-  "updatedAt": "2026-03-02T12:06:00.000Z",
+  "createdAt": "2026-03-02T12:24:00.000Z",
+  "updatedAt": "2026-03-02T12:25:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:07:00.000Z",
+    "at": "2026-03-02T12:26:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -9612,14 +10816,14 @@ ETag: "5"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:08:00.000Z",
-  "updatedAt": "2026-03-02T12:09:00.000Z",
+  "createdAt": "2026-03-02T12:27:00.000Z",
+  "updatedAt": "2026-03-02T12:28:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:10:00.000Z",
+    "at": "2026-03-02T12:29:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -9718,14 +10922,14 @@ ETag: "4"
   },
   "status": "active",
   "roleIds": [],
-  "createdAt": "2026-03-02T12:11:00.000Z",
-  "updatedAt": "2026-03-02T12:12:00.000Z",
+  "createdAt": "2026-03-02T12:30:00.000Z",
+  "updatedAt": "2026-03-02T12:31:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:13:00.000Z",
+    "at": "2026-03-02T12:32:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -9804,7 +11008,7 @@ HTTP/1.1 200 OK
       "slug": "acme",
       "name": "Acme",
       "status": "active",
-      "createdAt": "2026-03-02T12:14:00.000Z",
+      "createdAt": "2026-03-02T12:33:00.000Z",
       "version": 1
     }
   ],
@@ -9887,7 +11091,7 @@ HTTP/1.1 200 OK
   "slug": "acme",
   "name": "Acme",
   "status": "suspended",
-  "createdAt": "2026-03-02T12:15:00.000Z",
+  "createdAt": "2026-03-02T12:34:00.000Z",
   "version": 2
 }
 ```
@@ -9919,7 +11123,7 @@ HTTP/1.1 200 OK
   "slug": "acme",
   "name": "Acme",
   "status": "active",
-  "createdAt": "2026-03-02T12:16:00.000Z",
+  "createdAt": "2026-03-02T12:35:00.000Z",
   "version": 3
 }
 ```
@@ -9995,7 +11199,7 @@ curl -X POST "https://uniora.example.com/v1/platform/support-grants" \
       "reports.read"
     ],
     "reason": "Ticket 4821: reports do not load",
-    "expiresAt": "2026-03-02T12:17:00.000Z"
+    "expiresAt": "2026-03-02T12:36:00.000Z"
   }'
 ```
 
@@ -10005,7 +11209,7 @@ const result = await uniora.platformSupport.grant(
     organizationId: "org_acme",
     permissions: ["reports.read"],
     reason: "Ticket 4821: reports do not load",
-    expiresAt: "2026-03-02T12:18:00.000Z",
+    expiresAt: "2026-03-02T12:37:00.000Z",
   },
   { operatorToken: operatorToken },
 );
@@ -10029,8 +11233,8 @@ HTTP/1.1 201 Created
   "permissions": [
     "reports.read"
   ],
-  "createdAt": "2026-03-02T12:19:00.000Z",
-  "expiresAt": "2026-03-02T12:20:00.000Z"
+  "createdAt": "2026-03-02T12:38:00.000Z",
+  "expiresAt": "2026-03-02T12:39:00.000Z"
 }
 ```
 
@@ -10118,9 +11322,9 @@ HTTP/1.1 200 OK
   "permissions": [
     "reports.read"
   ],
-  "createdAt": "2026-03-02T12:21:00.000Z",
-  "expiresAt": "2026-03-02T12:22:00.000Z",
-  "revokedAt": "2026-03-02T12:23:00.000Z",
+  "createdAt": "2026-03-02T12:40:00.000Z",
+  "expiresAt": "2026-03-02T12:41:00.000Z",
+  "revokedAt": "2026-03-02T12:42:00.000Z",
   "revokedBy": {
     "provider": "staff",
     "subject": "root"
@@ -10197,22 +11401,21 @@ HTTP/1.1 200 OK
         "provider": "main",
         "subject": "owner"
       },
-      "action": "organization_key.revoked",
+      "action": "webhook_endpoint.deleted",
       "target": {
-        "type": "organization_key",
-        "id": "EXAMPLEKEY000001"
+        "type": "webhook_endpoint",
+        "id": "whe_EXAMPLEENDPT01"
       },
       "metadata": {
-        "hint": "x9Kq",
-        "name": "Accounting (read only)",
+        "host": "hooks.customer.example.com",
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx18",
+          "requestId": "req_xxxxxxxxxxxxxx21",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:24:00.000Z"
+      "createdAt": "2026-03-02T12:43:00.000Z"
     },
     {
       "id": "00000000-0000-4000-8000-000000000023",
@@ -10221,27 +11424,22 @@ HTTP/1.1 200 OK
         "provider": "main",
         "subject": "owner"
       },
-      "action": "organization_key.rotated",
+      "action": "webhook_endpoint.secret_rotated",
       "target": {
-        "type": "organization_key",
-        "id": "EXAMPLEKEY000002"
+        "type": "webhook_endpoint",
+        "id": "whe_EXAMPLEENDPT01"
       },
       "metadata": {
-        "hint": "x9Kq",
-        "previousKeyId": "EXAMPLEKEY000001",
         "graceSeconds": 3600,
-        "name": "Accounting (read only)",
-        "scopes": [
-          "invoices:read"
-        ],
+        "version": 5,
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx19",
+          "requestId": "req_xxxxxxxxxxxxxx22",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:25:00.000Z"
+      "createdAt": "2026-03-02T12:44:00.000Z"
     },
     {
       "id": "00000000-0000-4000-8000-000000000024",
@@ -10250,29 +11448,21 @@ HTTP/1.1 200 OK
         "provider": "main",
         "subject": "owner"
       },
-      "action": "organization_key.updated",
+      "action": "webhook_endpoint.enabled",
       "target": {
-        "type": "organization_key",
-        "id": "EXAMPLEKEY000001"
+        "type": "webhook_endpoint",
+        "id": "whe_EXAMPLEENDPT01"
       },
       "metadata": {
-        "hint": "x9Kq",
-        "changed": [
-          "name",
-          "scopes"
-        ],
-        "scopes": [
-          "invoices:read"
-        ],
-        "version": 2,
+        "version": 4,
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx2x",
+          "requestId": "req_xxxxxxxxxxxxxx23",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:26:00.000Z"
+      "createdAt": "2026-03-02T12:45:00.000Z"
     },
     {
       "id": "00000000-0000-4000-8000-000000000025",
@@ -10281,25 +11471,21 @@ HTTP/1.1 200 OK
         "provider": "main",
         "subject": "owner"
       },
-      "action": "organization_key.created",
+      "action": "webhook_endpoint.disabled",
       "target": {
-        "type": "organization_key",
-        "id": "EXAMPLEKEY000001"
+        "type": "webhook_endpoint",
+        "id": "whe_EXAMPLEENDPT01"
       },
       "metadata": {
-        "hint": "x9Kq",
-        "name": "Accounting export",
-        "scopes": [
-          "invoices:write"
-        ],
+        "version": 3,
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx21",
+          "requestId": "req_xxxxxxxxxxxxxx24",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:27:00.000Z"
+      "createdAt": "2026-03-02T12:46:00.000Z"
     }
   ],
   "nextCursor": "EXAMPLE_OPAQUE_CURSOR"

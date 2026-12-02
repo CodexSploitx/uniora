@@ -4,11 +4,13 @@ import {
   createGuardedStorage,
   createIntegrationAuditContext,
   createIntegrationService,
+  createOrganizationWebhookService,
   createInvitationService,
   createPlatformAuditContext,
   createPlatformService,
   createPolicyService,
   createTeamService,
+  createWebhookAuditContext,
 } from "@uniora/core";
 import type { ApiPrincipal, Identity } from "@uniora/core";
 import type { ResolvedConfig } from "./config.js";
@@ -60,6 +62,20 @@ export function createDelegatedContext(config: ResolvedConfig, principal: ApiPri
           now: config.now,
         })
       : undefined,
+    webhookEndpoints:
+      application.integrations && config.integrations && config.webhooks?.integrations
+        ? createOrganizationWebhookService({
+            webhooks: createWebhookAuditContext(config.webhooks.storage, { apiClientId: principal.client.id, keyId: principal.key.id, requestId, ...(principal.credential === "token" ? { credential: "token" } : {}), actorMode }),
+            catalog: application.integrations.storage.events,
+            organizations: storage,
+            ...(engine ? { engine } : {}),
+            ...(config.integrations.permissions ? { permissions: config.integrations.permissions } : {}),
+            ...(config.integrations.requiredFeature !== undefined ? { requiredFeature: config.integrations.requiredFeature } : {}),
+            ...(config.webhooks.integrations.urlPolicy ? { urlPolicy: config.webhooks.integrations.urlPolicy } : {}),
+            ...(config.integrations.maxWebhookEndpoints !== undefined ? { limits: { maxEndpoints: config.integrations.maxWebhookEndpoints } } : {}),
+            now: config.now,
+          })
+        : undefined,
     policies: createPolicyService({ storage, ...(engine ? { engine } : {}), ...(config.webhooks ? { outbox: true } : {}), ...config.policies }),
   };
 }

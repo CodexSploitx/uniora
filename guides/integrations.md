@@ -183,7 +183,27 @@ curl -X POST https://uniora.internal/v1/organization-api-keys/verify \
 
 3. *Your backend* records the events your webhooks send (`POST /v1/organizations/:id/events` with `type`, an optional payload of at most 16 KB and an `id` of yours: the same id twice is `409 event_exists`, so a retried job sends nothing twice).
 
-The `requiredFeature` and the limits are the same as the embedded ones; the **rate fields of a key are not in the HTTP API yet** (a key made over HTTP takes the default rate): set them with the embedded service. The routes for the webhook endpoints of an organization follow in the next step.
+4. *The Owner's screen, again*, registers where their system wants to hear about your events: `POST /v1/organizations/:id/webhook-endpoints` (also list, read, edit, switch on and off, rotate the secret, delete, send a test, list the deliveries and send a dead one again), always with the user's own token. The answer carries the `whsec_…` signing secret once; the receiver verifies each delivery with the [Standard Webhooks](https://www.standardwebhooks.com/) signature, as for the operator's webhooks.
+
+```ts
+createUnioraServer({
+  /* … */
+  integrations: { storage: integrations, keyPrefix: "acme_live_", maxWebhookEndpoints: 10 },
+  // the endpoints of organizations need the webhook storage and your catalog; the policy is what a customer's URL may point at
+  webhooks: { storage: webhookStorage, integrations: { catalog: integrations.events } },
+});
+```
+
+```bash
+curl -X POST https://uniora.internal/v1/organizations/org_acme/webhook-endpoints \
+  -H "Authorization: Bearer $UNIORA_KEY" -H "Uniora-Actor-Token: $USER_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "url": "https://hooks.customer.com/acme", "events": ["invoice.*"] }'
+# 201 -> { "endpoint": { "id": "whe_…", "status": "enabled", … }, "secret": "whsec_…" }   show `secret` once
+```
+
+   Without `webhooks.integrations` these routes answer `501 organization_webhooks_not_configured` (the keys keep working). The URL must be `https` with a public host (never the operator's `urlPolicy`), it is checked again at every send, and an endpoint can only subscribe to events of your catalog. The delivery worker runs in the server (`webhooks.run`, default) or elsewhere (`uniora webhooks run`); it needs the same `webhooks.integrations`.
+
+The `requiredFeature` and the limits are the same as the embedded ones; the **rate fields of a key are not in the HTTP API yet** (a key made over HTTP takes the default rate): set them with the embedded service.
 
 ## What the catalog does
 

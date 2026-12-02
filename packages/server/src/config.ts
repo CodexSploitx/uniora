@@ -139,6 +139,12 @@ export interface IntegrationsConfig {
   /** The function an organization must have for integrations (see `createIntegrationService`). */
   requiredFeature?: string;
   limits?: IntegrationServiceOptions["limits"];
+  /**
+   * Webhook endpoints an organization may hold (default 10, at most 50). The routes of the endpoints need `webhooks` (the storage and the
+   * dispatcher) with `webhooks.integrations` (the event catalog and the URL policy a customer's URL is held to); without them they
+   * answer `501 organization_webhooks_not_configured`.
+   */
+  maxWebhookEndpoints?: number;
 }
 
 export interface UnioraServerOptions {
@@ -400,7 +406,7 @@ function resolvePlatform(input: PlatformConfig | undefined, actorProviders: read
 function resolveIntegrations(input: IntegrationsConfig | undefined): IntegrationsConfig | undefined {
   if (input === undefined) return undefined;
   if (typeof input !== "object" || input === null || !input.storage?.organizationKeys || !input.storage.scopes) throw new ServerConfigError("`integrations.storage` is required.");
-  const known = new Set(["storage", "keyPrefix", "acceptedPrefixes", "permissions", "requiredFeature", "limits"]);
+  const known = new Set(["storage", "keyPrefix", "acceptedPrefixes", "permissions", "requiredFeature", "limits", "maxWebhookEndpoints"]);
   for (const key of Object.keys(input)) if (!known.has(key)) throw new ServerConfigError(`integrations: unknown option "${key}".`);
   try {
     assertOrganizationKeyPrefix(input.keyPrefix);
