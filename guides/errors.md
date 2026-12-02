@@ -17,7 +17,7 @@ try {
 ```
 
 Each area has its own class, all subclasses of `UnioraError`: `OrganizationError`, `MembershipError`, `RoleError`, `PermissionError`, `FeatureError`,
-`IdentityLinkError`, `InvitationError`, `AuditLogError`, `OutboxError`, `EntitlementError`, `SupportGrantError`, `TeamError`, `PlatformError`. Across a framework boundary (Next.js can load a module twice)
+`IdentityLinkError`, `InvitationError`, `AuditLogError`, `OutboxError`, `EntitlementError`, `SupportGrantError`, `TeamError`, `PlatformError`, `IntegrationError`. Across a framework boundary (Next.js can load a module twice)
 compare `error.name` or `error.code` instead of `instanceof`.
 
 Errors that are not `UnioraError`: `AuthorizationDeniedError` (`@uniora/next`, thrown by `assertCan`/`assertAccess`), `SmtpConfigError` (`@uniora/mailer-smtp`), `MigrationError`
@@ -148,3 +148,25 @@ The rule refusals (`access_self_change`, `access_escalation`, `access_target_str
 
 `engine.can` and `engine.access.check` **return `false`**; they don't throw. A malformed key, unknown organization, missing membership or a database
 hiccup in your own code can't be confused with "allowed". The framework helpers turn `false` into `403` (Express, `authorizeRoute`) or `AuthorizationDeniedError` (`assertCan`).
+
+### Integrations
+
+`IntegrationError`, from [Integrations](integrations.md).
+
+| Code | When |
+| --- | --- |
+| `integration_invalid` | Malformed input (a name, a description, a key prefix, a `requiresPermission`, an id). |
+| `integration_forbidden` | The actor does not hold `api_keys.manage` / `api_keys.read` in that organization, or is not an active member of an active one. |
+| `integration_feature_disabled` | The organization lacks the function `requiredFeature` names: nothing is created, rotated or widened. |
+| `integration_organization_not_found` | The storage has no such organization. |
+| `integration_scope_invalid` / `integration_event_invalid` / `integration_group_invalid` | A scope (`resource:action`), event type (`a.b`) or group has the wrong shape. |
+| `integration_implication_invalid` | A scope implies one that is not registered, itself, a cycle, or the chain is too deep or too long. |
+| `integration_catalog_limit` | More than 1000 scopes or 1000 events. |
+| `integration_scope_unknown` / `integration_event_unknown` | The scope or event is not in the catalog. |
+| `integration_scope_deprecated` | The scope is retired and cannot be given again. |
+| `integration_scope_not_grantable` | The scope needs a permission the actor does not hold (the ceiling). |
+| `integration_in_use` / `integration_has_dependents` | Something still holds, or implies, what you tried to remove. |
+| `organization_key_invalid` | Bad scopes (none, more than 50), rate, expiry or grace, a revoked or expired key that cannot be changed or rotated. |
+| `organization_key_not_found` | No such key in that organization (a key of another organization answers the same). |
+| `organization_key_limit` | The organization already holds its maximum of active keys. |
+| `organization_key_version_conflict` | `expectedVersion` is stale: read the key again and retry. |

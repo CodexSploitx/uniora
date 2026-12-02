@@ -38,6 +38,7 @@ const unlocked = await engine.access.check({ identity, organizationId, permissio
 | Roles, permissions, features | `storage.roles`, `storage.permissions`, `storage.features`, `retireFeature` (remove a feature from the catalog in one idempotent call) |
 | Invitations | `createInvitationService` (`invite`, `resend`, `revoke`, `preview`, `accept`), `invitationErrorToHttp` |
 | Audit | `storage.auditLogs`, `createAuditedStorage`, `auditLogs.verifyIntegrity()` (append-only, hash-chained) |
+| Integrations | `createIntegrationService`, `createOrganizationKeyAuthenticator`, `createOrganizationKeyLimiter`: the scopes and events your app declares, and the API keys of each organization (see [guides/integrations.md](../../guides/integrations.md)) |
 | Identity | `Identity`, `storage.identityLinks` (migrate providers without losing anything) |
 | Browser | `@uniora/core/validation`: the pure name, slug and key helpers, with no `node:*` import (see below) |
 
