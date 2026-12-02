@@ -1,4 +1,4 @@
-import type { UnioraStorage, AccessAdminService, IntegrationService, IntegrationStorage, OrganizationKeyAuthenticator, ApiPrincipal, ApiScope, AuthorizationEngine, Identity, InvitationService, PlatformService, PolicyService, TeamService } from "@uniora/core";
+import type { UnioraStorage, AccessAdminService, IntegrationService, IntegrationStorage, OrganizationWebhookService, OrganizationKeyAuthenticator, ApiPrincipal, ApiScope, AuthorizationEngine, Identity, InvitationService, PlatformService, PolicyService, TeamService } from "@uniora/core";
 import type { VerifiedActor } from "./actor-token.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Infer, Issue, ObjectSchema, Schema } from "./schema.js";
@@ -35,6 +35,8 @@ export interface DelegatedContext extends ApplicationContext {
   readonly policies: PolicyService;
   /** The Owner's keys, acting as `actor`. `undefined` until the operator configures `integrations`. */
   readonly keys: IntegrationService | undefined;
+  /** The Owner's webhook endpoints, acting as `actor`. `undefined` until `integrations` AND `webhooks.integrations` are configured. */
+  readonly webhookEndpoints: OrganizationWebhookService | undefined;
 }
 
 /** What a handler may use. Note what is NOT here: no credential storage, no way to create or change an API client or key. */

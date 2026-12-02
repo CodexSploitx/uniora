@@ -162,6 +162,7 @@ hiccup in your own code can't be confused with "allowed". The framework helpers 
 | `integration_in_use` / `integration_has_dependents` | Something still holds, or implies, what you tried to remove. |
 | `event_exists` (HTTP `409`) | `POST /v1/organizations/:id/events` with an `id` that was already recorded: nothing is sent twice. |
 | `integrations_not_configured` (HTTP `501`) | The server runs without `integrations`. |
+| `organization_webhooks_not_configured` (HTTP `501`) | The server has `integrations` but not `webhooks.integrations`, so the webhook endpoints of organizations are off. |
 | `actor_token_required` (HTTP `403`) | The key routes need the user's own token in `Uniora-Actor-Token`; an asserted user is never enough. |
 | `organization_key_invalid` | Bad scopes (none, more than 50), rate, expiry or grace, a revoked or expired key that cannot be changed or rotated. |
 | `organization_key_not_found` | No such key in that organization (a key of another organization answers the same). |

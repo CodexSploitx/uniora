@@ -8,7 +8,7 @@ import type { Recorded } from "./run.js";
 // Making a real run reproducible: the ids and moments a server makes up are replaced by stable stand-ins, in order of appearance.
 
 export function createNormalizer(): (text: string) => string {
-  const maps = { derived: new Map<string, string>(), uuid: new Map<string, string>(), request: new Map<string, string>(), client: new Map<string, string>(), hex: new Map<string, string>(), audit: new Map<string, string>(), token: new Map<string, string>(), orgKey: new Map<string, string>() };
+  const maps = { derived: new Map<string, string>(), uuid: new Map<string, string>(), request: new Map<string, string>(), client: new Map<string, string>(), hex: new Map<string, string>(), audit: new Map<string, string>(), token: new Map<string, string>(), orgKey: new Map<string, string>(), endpoint: new Map<string, string>(), secret: new Map<string, string>(), testEvent: new Map<string, string>() };
   const stand = (map: Map<string, string>, value: string, make: (n: number) => string) => {
     if (!map.has(value)) map.set(value, make(map.size + 1));
     return map.get(value)!;
@@ -25,6 +25,10 @@ export function createNormalizer(): (text: string) => string {
     for (const [real, example] of maps.orgKey) prepared = prepared.replaceAll(real, example);
     return prepared
       .replace(/(acme_live_EXAMPLEKEY\d{6})_[A-Za-z0-9]{20,64}_[A-Za-z0-9]+/g, (_whole, head: string) => `${head}_EXAMPLE_SECRET_${head.slice(-6)}_NEVER_SHOWN_AGAIN_`.slice(0, 80))
+      // The id of a webhook endpoint, the signing secrets and the ids of test events are made up at every run.
+      .replace(/whe_[A-Za-z0-9]{16}/g, (value) => stand(maps.endpoint, value, (n) => `whe_EXAMPLEENDPT${pad(n, 2)}`.slice(0, 20)))
+      .replace(/whsec_[A-Za-z0-9+/]{43}=/g, (value) => stand(maps.secret, value, (n) => `whsec_EXAMPLESECRET${pad(n, 2)}${"A".repeat(22)}=`))
+      .replace(/evt_test_[A-Za-z0-9]{12}/g, (value) => stand(maps.testEvent, value, (n) => `evt_test_EXAMPLE${pad(n, 4)}`.slice(0, 20)))
       .replace(/"hint": "[A-Za-z0-9_-]{4}"/g, '"hint": "x9Kq"')
       .replace(/uniora_sk_[A-Za-z0-9_-]+/g, "uniora_sk_EXAMPLE")
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (value) => stand(maps.uuid, value, (n) => `00000000-0000-4000-8000-${pad(n, 12)}`))
@@ -192,7 +196,7 @@ const GROUPS: readonly { id: string; title: string; about: string; prefixes: rea
   { id: "teams", title: "Teams", about: "Teams, their tree and their members.", prefixes: ["teams", "teamMembers"] },
   { id: "policies", title: "Policies", about: "Conditional rules that restrict what roles allow.", prefixes: ["policies"] },
   { id: "invitations", title: "Invitations", about: "Invite people, and the accept flow your server relays.", prefixes: ["invitations"] },
-  { id: "integrations", title: "Integrations", about: "The scopes and events your application declared for its organizations, the API keys the Owner of an organization gives to their own software, and the events you record for their webhooks.", prefixes: ["integrations", "organizationKeys", "events"] },
+  { id: "integrations", title: "Integrations", about: "The scopes and events your application declared for its organizations, the API keys the Owner of an organization gives to their own software, the webhook endpoints they register, and the events you record for them.", prefixes: ["integrations", "organizationKeys", "webhookEndpoints", "events"] },
   { id: "platform", title: "Platform", about: "Administer the platform itself: staff roles and members, organization status and support access. The operator's own token and a recent second factor.", prefixes: ["platformRoles", "platformMembers", "platformOrganizations", "platformSupport"] },
   { id: "audit", title: "Audit log", about: "The tamper-evident history of an organization.", prefixes: ["audit"] },
 ];
@@ -213,6 +217,7 @@ const STATUS_OF: Readonly<Record<string, number>> = {
   actor_mismatch: 400,
   invitations_not_configured: 501,
   integrations_not_configured: 501,
+  organization_webhooks_not_configured: 501,
   platform_not_configured: 501,
   platform_step_up_required: 428,
   platform_last_admin: 409,
@@ -344,7 +349,7 @@ Errors are \`application/problem+json\` (RFC 9457):
 | 422 | \`idempotency_key_reused\` | The key was used for a different request. |
 | 429 | \`rate_limited\` | Too many requests, per key or per source after failed authentications. \`Retry-After\` says when. |
 | 500 | \`internal_error\` | A bug or a failure of the server. Nothing was exposed; quote the \`requestId\`. |
-| 501 | \`actor_token_unsupported\`, \`invitations_not_configured\`, \`integrations_not_configured\` | Not available in this deployment (no identity provider configured, or no invitations, or no integrations). |
+| 501 | \`actor_token_unsupported\`, \`invitations_not_configured\`, \`integrations_not_configured\`, \`organization_webhooks_not_configured\` | Not available in this deployment (no identity provider configured, or no invitations, or no integrations, or no webhooks for organizations). |
 | 503 | \`overloaded\`, \`timeout\`, \`unavailable\`, \`read_only\`, \`actor_token_unavailable\` | The server cannot take this now. \`Retry-After\` when it knows. |
 
 ## Scopes

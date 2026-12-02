@@ -28,6 +28,7 @@ const TAGS: Readonly<Record<string, { name: string; description: string }>> = {
   invitations: { name: "Invitations", description: "Invite people, and the accept flow your server relays." },
   integrations: { name: "Integrations", description: "The scopes and events your application declared for its organizations, their API keys and the events you record for them." },
   organizationKeys: { name: "Integrations", description: "The scopes and events your application declared for its organizations, their API keys and the events you record for them." },
+  webhookEndpoints: { name: "Integrations", description: "The scopes and events your application declared for its organizations, their API keys and the events you record for them." },
   events: { name: "Integrations", description: "The scopes and events your application declared for its organizations, their API keys and the events you record for them." },
 };
 
@@ -50,6 +51,7 @@ const STATUS: Readonly<Record<string, number>> = {
   actor_mismatch: 400,
   invitations_not_configured: 501,
   integrations_not_configured: 501,
+  organization_webhooks_not_configured: 501,
   platform_not_configured: 501,
   platform_step_up_required: 428,
   platform_last_admin: 409,

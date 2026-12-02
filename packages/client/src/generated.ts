@@ -1906,6 +1906,317 @@ export interface Operations {
   };
     output: Team;
   };
+  /** Register a webhook endpoint for an organization */
+  "webhookEndpoints.create": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send. */
+    url: string;
+    /** What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`). */
+    events: string[];
+    description?: string;
+  };
+    output: {
+      endpoint: {
+        id: string;
+        organizationId: string;
+        url: string;
+        description?: string;
+        events: string[];
+        status: "enabled" | "disabled";
+        /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+        disabledReason?: string;
+        disabledAt?: string;
+        consecutiveFailures: number;
+        lastSuccessAt?: string;
+        lastFailureAt?: string;
+        createdAt: string;
+        updatedAt: string;
+        createdBy: Identity;
+        version: number;
+      };
+      /** `whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it. */
+      secret: string;
+    };
+  };
+  /** Delete a webhook endpoint */
+  "webhookEndpoints.delete": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      deleted: boolean;
+    };
+  };
+  /** List the deliveries of a webhook endpoint */
+  "webhookEndpoints.deliveries": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    status?: "pending" | "delivered" | "dead";
+    eventType?: string;
+  };
+    output: {
+      items: ({
+        id: string;
+        seq: number;
+        endpointId: string;
+        /** Also the `webhook-id` the receiver sees, the same on every retry. */
+        eventId: string;
+        eventType: string;
+        status: "pending" | "delivered" | "dead";
+        attempts: number;
+        createdAt: string;
+        availableAt: string;
+        deliveredAt?: string;
+        /** Sanitized: never the receiver's response body. */
+        lastError?: string;
+        lastHttpStatus?: number;
+        lastDurationMs?: number;
+      })[];
+      nextCursor: string | null;
+    };
+  };
+  /** Switch a webhook endpoint off */
+  "webhookEndpoints.disable": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
+  /** Switch a webhook endpoint on */
+  "webhookEndpoints.enable": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
+  /** Read a webhook endpoint of an organization */
+  "webhookEndpoints.get": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
+  /** List an organization's webhook endpoints */
+  "webhookEndpoints.list": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    limit?: number;
+    /** The `nextCursor` of the previous page. */
+    cursor?: string;
+    status?: "enabled" | "disabled";
+  };
+    output: {
+      items: ({
+        id: string;
+        organizationId: string;
+        url: string;
+        description?: string;
+        events: string[];
+        status: "enabled" | "disabled";
+        /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+        disabledReason?: string;
+        disabledAt?: string;
+        consecutiveFailures: number;
+        lastSuccessAt?: string;
+        lastFailureAt?: string;
+        createdAt: string;
+        updatedAt: string;
+        createdBy: Identity;
+        version: number;
+      })[];
+      nextCursor: string | null;
+    };
+  };
+  /** Send a failed delivery again */
+  "webhookEndpoints.requeueDelivery": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    /** The delivery. */
+    deliveryId: string;
+  };
+    output: {
+      id: string;
+      seq: number;
+      endpointId: string;
+      /** Also the `webhook-id` the receiver sees, the same on every retry. */
+      eventId: string;
+      eventType: string;
+      status: "pending" | "delivered" | "dead";
+      attempts: number;
+      createdAt: string;
+      availableAt: string;
+      deliveredAt?: string;
+      /** Sanitized: never the receiver's response body. */
+      lastError?: string;
+      lastHttpStatus?: number;
+      lastDurationMs?: number;
+    };
+  };
+  /** Give a webhook endpoint a new signing secret */
+  "webhookEndpoints.rotateSecret": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    graceSeconds?: number;
+  };
+    output: {
+      endpoint: {
+        id: string;
+        organizationId: string;
+        url: string;
+        description?: string;
+        events: string[];
+        status: "enabled" | "disabled";
+        /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+        disabledReason?: string;
+        disabledAt?: string;
+        consecutiveFailures: number;
+        lastSuccessAt?: string;
+        lastFailureAt?: string;
+        createdAt: string;
+        updatedAt: string;
+        createdBy: Identity;
+        version: number;
+      };
+      /** `whsec_…`: the key the deliveries are signed with. SHOWN ONLY HERE (and after a rotation): hand it to the receiver, never log it. */
+      secret: string;
+    };
+  };
+  /** Send a test event to a webhook endpoint */
+  "webhookEndpoints.test": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+  };
+    output: {
+      id: string;
+      seq: number;
+      endpointId: string;
+      /** Also the `webhook-id` the receiver sees, the same on every retry. */
+      eventId: string;
+      eventType: string;
+      status: "pending" | "delivered" | "dead";
+      attempts: number;
+      createdAt: string;
+      availableAt: string;
+      deliveredAt?: string;
+      /** Sanitized: never the receiver's response body. */
+      lastError?: string;
+      lastHttpStatus?: number;
+      lastDurationMs?: number;
+    };
+  };
+  /** Change a webhook endpoint's URL, events or description */
+  "webhookEndpoints.update": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+    /** The webhook endpoint. */
+    endpointId: string;
+    /** Where the events are sent. `https` and a public host: a private address, a name that resolves to one and a redirect are refused, and checked again at every send. */
+    url?: string;
+    /** What it receives: an event type of your catalog (`invoice.paid`), a prefix (`invoice.*`) or everything (`*`). */
+    events?: string[];
+    description?: string | null;
+  };
+    output: {
+      id: string;
+      organizationId: string;
+      url: string;
+      description?: string;
+      events: string[];
+      status: "enabled" | "disabled";
+      /** `too_many_failures` or `too_many_pending` when the worker switched it off. */
+      disabledReason?: string;
+      disabledAt?: string;
+      consecutiveFailures: number;
+      lastSuccessAt?: string;
+      lastFailureAt?: string;
+      createdAt: string;
+      updatedAt: string;
+      createdBy: Identity;
+      version: number;
+    };
+  };
 }
 
 /** How to call each operation. `safe`: it changes nothing, so a retry is always safe. */
@@ -3310,6 +3621,182 @@ export const OPERATIONS = {
     body: ["name","slug","externalId","parentId","metadata","settings"],
     hasBody: true,
     scope: "teams:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: true,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.create": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints",
+    pathParams: ["organizationId"],
+    query: [],
+    body: ["url","events","description"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "webhookEndpoints.delete": {
+    method: "DELETE",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.deliveries": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries",
+    pathParams: ["organizationId","endpointId"],
+    query: ["limit","cursor","status","eventType"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.disable": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/disable",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.enable": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/enable",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.get": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.list": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/webhook-endpoints",
+    pathParams: ["organizationId"],
+    query: ["limit","cursor","status"],
+    body: [],
+    hasBody: false,
+    scope: "integrations:read",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.requeueDelivery": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/deliveries/:deliveryId/requeue",
+    pathParams: ["organizationId","endpointId","deliveryId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.rotateSecret": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/rotate-secret",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: ["graceSeconds"],
+    hasBody: true,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "webhookEndpoints.test": {
+    method: "POST",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId/test",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "integrations:write",
+    delegated: true,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 201,
+  },
+  "webhookEndpoints.update": {
+    method: "PATCH",
+    path: "/v1/organizations/:organizationId/webhook-endpoints/:endpointId",
+    pathParams: ["organizationId","endpointId"],
+    query: [],
+    body: ["url","events","description"],
+    hasBody: true,
+    scope: "integrations:write",
     delegated: true,
     actorToken: false,
     platform: false,

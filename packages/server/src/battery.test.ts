@@ -73,7 +73,7 @@ describe.each(BACKENDS)("every route over %s", (backend) => {
   });
 
   it("says who it speaks for: a delegated call without an actor, or with a token no provider is configured for, is refused", async () => {
-    const f = await startFixture(backend);
+    const f = await startFixture(backend, { limits: { rateBurst: 1000, ratePerSecond: 1000 } });
     open.push(f);
     const { token } = await f.issue({ scopes: [...API_SCOPE_LIST] });
     for (const route of routes.filter((r) => r.delegated)) {
