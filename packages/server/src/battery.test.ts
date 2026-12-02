@@ -87,7 +87,7 @@ describe.each(BACKENDS)("every route over %s", (backend) => {
   });
 
   it("refuses unknown query parameters and unknown body fields", async () => {
-    const f = await startFixture(backend, (b) => platformOptions(b));
+    const f = await startFixture(backend, (b) => platformOptions(b, { limits: { rateBurst: 1000, ratePerSecond: 1000 } }));
     open.push(f);
     const { token } = await f.issue({ scopes: [...API_SCOPE_LIST] });
     for (const route of routes) {
@@ -98,7 +98,7 @@ describe.each(BACKENDS)("every route over %s", (backend) => {
   });
 
   it("never answers a documented client error with a message", async () => {
-    const f = await startFixture(backend, (b) => platformOptions(b));
+    const f = await startFixture(backend, (b) => platformOptions(b, { limits: { rateBurst: 1000, ratePerSecond: 1000 } }));
     open.push(f);
     const { token } = await f.issue({ scopes: [...API_SCOPE_LIST] });
     for (const route of routes) {
@@ -119,7 +119,7 @@ describe.each(BACKENDS)("every route over %s", (backend) => {
       expect(response.body.code, route.id).toBe("platform_not_configured");
     }
 
-    const f = await startFixture(backend, (b) => platformOptions(b));
+    const f = await startFixture(backend, (b) => platformOptions(b, { limits: { rateBurst: 1000, ratePerSecond: 1000 } }));
     open.push(f);
     const { token } = await f.issue({ scopes: [...API_SCOPE_LIST] });
     const { token: limited } = await f.issue({ scopes: [...API_SCOPE_LIST], organizations: ["org_acme"] });
