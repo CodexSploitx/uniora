@@ -35,6 +35,7 @@ import { MIGRATION_0032_FEATURE_DEFAULT_REASON } from "./migrations/0032_feature
 import { MIGRATION_0033_INTEGRATION_CATALOG } from "./migrations/0033_integration_catalog.js";
 import { MIGRATION_0034_ORGANIZATION_KEYS } from "./migrations/0034_organization_keys.js";
 import { MIGRATION_0035_ORGANIZATION_WEBHOOKS } from "./migrations/0035_organization_webhooks.js";
+import { MIGRATION_0036_ORGANIZATION_DELETION } from "./migrations/0036_organization_deletion.js";
 
 interface Migration {
   readonly id: string;
@@ -78,6 +79,7 @@ const MIGRATIONS: readonly Migration[] = [
   { id: "0033_integration_catalog", sql: MIGRATION_0033_INTEGRATION_CATALOG },
   { id: "0034_organization_keys", sql: MIGRATION_0034_ORGANIZATION_KEYS },
   { id: "0035_organization_webhooks", sql: MIGRATION_0035_ORGANIZATION_WEBHOOKS },
+  { id: "0036_organization_deletion", sql: MIGRATION_0036_ORGANIZATION_DELETION },
 ];
 
 const LEDGER_TABLE = "uniora_schema_migrations";

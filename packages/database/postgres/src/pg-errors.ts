@@ -32,3 +32,9 @@ export function violatedConstraint(error: unknown): string | undefined {
   const constraint = (error as { constraint?: unknown }).constraint;
   return typeof constraint === "string" ? constraint : undefined;
 }
+
+/** The message of an exception raised on purpose by a trigger or function (`raise exception`, errcode P0001), or `undefined`. */
+export function raisedMessage(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !("code" in error)) return undefined;
+  return (error as { code?: unknown }).code === "P0001" ? error.message : undefined;
+}

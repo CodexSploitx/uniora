@@ -26,6 +26,12 @@ await uniora.profiles.put({ profiles: [{ identity: { subject: session.userId }, 
 const { items } = await uniora.members.list({ organizationId, q: "Pérez" }); // `q` also matches the name or e-mail of the profile
 ```
 
+```ts
+// Delete an organization for good (a trusted job; needs the `organizations:delete` scope and the list `*`). `audit` has no default.
+const result = await uniora.organizations.delete({ organizationId, confirmSlug: "acme", reason: "Customer asked for erasure", audit: "erase" });
+// result.state is "deleted", or "deleting": send the same call again to continue. Read it later with uniora.organizations.deletion({ organizationId }).
+```
+
 - Every operation is a typed method, generated from the server's route table.
 - Retries with backoff only where they cannot repeat a change; an `Idempotency-Key` is added for the calls that create something.
 - Refuses to run in a browser, to send the key over plain `http:` (except to this machine) and to print the key.

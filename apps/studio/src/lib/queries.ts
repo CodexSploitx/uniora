@@ -1272,6 +1272,67 @@ export async function getWebhooksPage(options?: { cursor?: string }): Promise<We
   }
 }
 
+/** What `/deleted-organizations` shows: the tombstones (newest first, keyset paged) and, on the first page, the deletions still in progress. */
+export interface DeletedOrganizationsPage {
+  deleted: DeletedOrganizationRow[];
+  inProgress: DeletionInProgressRow[];
+  nextCursor: string | null;
+}
+export interface DeletedOrganizationRow {
+  id: string;
+  createdAt: string;
+  deletedAt: string;
+  deletedBy: string;
+  reason: string;
+  audit: "retain" | "erase";
+  removed: number;
+}
+export interface DeletionInProgressRow {
+  id: string;
+  requestedAt: string;
+  requestedBy: string;
+  reason: string;
+  audit: "retain" | "erase";
+  removed: number;
+}
+
+const DELETED_PAGE_SIZE = 25;
+const IN_PROGRESS_LIMIT = 50;
+const sumRemoved = (counts: Record<string, number>) => Object.values(counts).reduce((sum, value) => sum + value, 0);
+
+export async function getDeletedOrganizationsPage(options?: { cursor?: string }): Promise<DeletedOrganizationsPage> {
+  await requireSession();
+  const { organizationDeletions } = getStorage();
+  const after = options?.cursor ? decodeCursor(options.cursor) : undefined;
+  const [rows, progress] = await Promise.all([
+    organizationDeletions.searchDeleted({ limit: DELETED_PAGE_SIZE + 1, ...(after ? { after: { at: after.createdAt, id: after.id } } : {}) }),
+    after ? Promise.resolve([]) : organizationDeletions.searchInProgress({ limit: IN_PROGRESS_LIMIT }),
+  ]);
+  const hasMore = rows.length > DELETED_PAGE_SIZE;
+  const page = hasMore ? rows.slice(0, DELETED_PAGE_SIZE) : rows;
+  const last = page[page.length - 1];
+  return {
+    deleted: page.map((row) => ({
+      id: row.id,
+      createdAt: row.createdAt.toISOString(),
+      deletedAt: row.deletedAt.toISOString(),
+      deletedBy: `${row.deletedBy.provider}:${row.deletedBy.subject}`,
+      reason: row.reason,
+      audit: row.audit,
+      removed: sumRemoved(row.removed),
+    })),
+    inProgress: progress.map((row) => ({
+      id: row.organizationId,
+      requestedAt: row.requestedAt.toISOString(),
+      requestedBy: `${row.requestedBy.provider}:${row.requestedBy.subject}`,
+      reason: row.reason,
+      audit: row.audit,
+      removed: sumRemoved(row.removed),
+    })),
+    nextCursor: hasMore && last ? `${last.deletedAt.toISOString()}_${last.id}` : null,
+  };
+}
+
 const ORG_KEYS_PAGE_SIZE = 20;
 const ORG_ENDPOINTS_PAGE_SIZE = 20;
 const CATALOG_PAGE_SIZE = 50;

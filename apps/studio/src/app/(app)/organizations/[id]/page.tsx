@@ -1,6 +1,7 @@
 import { IconArrowRight, IconBuildingSkyscraper } from "@tabler/icons-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DeleteOrganizationDialog } from "@/components/organizations/delete-organization-dialog";
 import { OrgIntegrationsTab } from "@/components/integrations/org-integrations-tab";
 import { InvitationsTab, type InvitationMailKey } from "@/components/organizations/invitations-tab";
 import { MembersTable } from "@/components/organizations/members-table";
@@ -82,6 +83,7 @@ export default async function OrganizationPage(props: PageProps<"/organizations/
             {organization.status !== "active" && <StatusBadge status={organization.status} />}
             {!readOnly && <OrganizationStatusDialog organizationId={organization.id} status={organization.status} />}
             {!readOnly && <RenameOrganizationDialog organizationId={organization.id} name={organization.name} />}
+            {!readOnly && <DeleteOrganizationDialog organizationId={organization.id} slug={organization.slug} />}
             <Badge variant="outline">{organization.slug}</Badge>
             <span className="hidden font-mono sm:inline">{organization.id}</span>
             <CopyButton value={organization.id} label={t("orgs.copyId")} />

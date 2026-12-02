@@ -1,4 +1,5 @@
 import type { OrganizationRepository } from "../organization/repository.js";
+import type { OrganizationDeletionRepository } from "../organization/deletion.js";
 import type { MembershipRepository } from "../membership/repository.js";
 import type { RoleRepository } from "../role/repository.js";
 import type { PermissionRepository } from "../permission/repository.js";
@@ -15,6 +16,8 @@ import type { IdentityProfileRepository } from "../profile/repository.js";
 
 export interface UnioraTransaction {
   organizations: OrganizationRepository;
+  /** Deleting an organization for good (see `deleteOrganization`). */
+  organizationDeletions: OrganizationDeletionRepository;
   memberships: MembershipRepository;
   roles: RoleRepository;
   permissions: PermissionRepository;
@@ -43,6 +46,8 @@ export interface UnioraTransaction {
  */
 export interface UnioraStorage {
   readonly organizations: OrganizationRepository;
+  /** Deleting an organization for good (see `deleteOrganization`). */
+  readonly organizationDeletions: OrganizationDeletionRepository;
   readonly memberships: MembershipRepository;
   readonly roles: RoleRepository;
   readonly permissions: PermissionRepository;

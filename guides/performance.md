@@ -51,6 +51,20 @@ Measured with **100,000 endpoints** of 20,000 organizations, 20 of the operator,
 | Claim a batch, oldest first (operator's webhooks, unchanged) | 0.2 ms | |
 | Claim a batch with a fair share per endpoint | 7 ms | the oldest 2,000 due deliveries of enabled endpoints, ranked per endpoint: the cost does not grow with the queue |
 
+### Deleting an organization
+
+`deleteOrganization` removes members, invitations, teams, grants and (with `audit: "erase"`) outbox events and audit entries in short batches of `batchSize` rows (default 1,000), each with an
+index-backed `limit`, so no statement runs long and nothing holds a lock for more than a batch. Measured with `batchSize: 5000` on one small machine, an organization with
+1,000,000 memberships, 1,000,000 outbox events and about 270,000 audit entries (`erase`):
+
+| | SQLite | PostgreSQL 16 |
+| --- | --- | --- |
+| Whole deletion | 14 s | 40 s |
+| Slowest batch | 102 ms | 167 ms |
+| Chain after it | verifies, `erased.unaccounted: 0` | verifies, `erased.unaccounted: 0` |
+
+Use `budgetMs` behind a request, and a janitor over `organizationDeletions.searchInProgress` for what a crash leaves half way.
+
 ### Known limits
 
 - **PostgreSQL, a term that matches a few percent of the table and is clustered in id order** (for example `user12` when ids and subjects are created together): the first page can take about half a second, because PostgreSQL has to read most of the matches to know which come first. Rare terms and very common terms are fast; the middle is the slow part.
@@ -63,6 +77,8 @@ Measured with **100,000 endpoints** of 20,000 organizations, 20 of the operator,
 | Engine | Migration | What it does | Cost on 5M memberships |
 | --- | --- | --- | --- |
 | SQLite | `0024_search_indexes` | Trigram FTS5 tables for memberships, organizations and invitations (plus triggers), an index on `(provider, subject)`, and one on `(status, id)` | Roughly a minute to build; the database is locked meanwhile |
+| SQLite | `0036_organization_deletion` | Rebuilds `uniora_audit_logs` without its foreign key (SQLite cannot drop one): every row is copied with its `rowid`, so hashes and anchors are untouched, and the five indexes are recreated | About 12 s for 2,000,000 audit entries; the database is locked meanwhile |
+| PostgreSQL | `0052_organization_deletion` | Drops the audit foreign key, replaces four functions and creates three small tables | Instant: no row is read or rewritten |
 | PostgreSQL | `0039_search_indexes` | `pg_trgm` GIN indexes, an index on `(provider, subject)`, and one on `(status, id)` | A minute or two; `create index` blocks writes to the table meanwhile, so run it in a quiet moment |
 
 PostgreSQL: `pg_trgm` is a trusted extension (PostgreSQL 13+), so the database owner can create it. If your role cannot, the migration still succeeds (search keeps working, just without the trigram indexes) and prints a notice; a superuser then runs `create extension pg_trgm` and the `create index` statements of the migration, which are idempotent.

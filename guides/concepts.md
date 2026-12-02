@@ -30,8 +30,8 @@ The tenant. It has an `id`, a `name`, a unique URL-safe `slug` and a `status`:
 | `suspended` | The engine, snapshots and the SQL functions for RLS deny **everyone**, the Owner included. Data is untouched. |
 | `archived` | Same as suspended, meant as "closed". |
 
-Setting the status back to `active` restores everything. There is **no hard delete** on purpose: the audit log references its
-organization and must outlive it, so you archive (see the [roadmap](roadmap.md)). Renaming changes `name` only; `update` can
+Setting the status back to `active` restores everything. Archiving is reversible; when a business must really go,
+[`deleteOrganization`](organization-deletion.md) removes it for good, with an explicit choice about its audit trail. Renaming changes `name` only; `update` can
 change the `slug` too, and slugs are unique across organizations.
 
 ## Membership
@@ -140,6 +140,7 @@ See [Audit log](audit-log.md).
 | Features | `storage.features` | `@uniora/core` |
 | Entitlements | `storage.entitlements` | `@uniora/core` |
 | Support grants | `storage.supportGrants` | `@uniora/core` |
+| Organization deletions (jobs and tombstones) | `storage.organizationDeletions` (use `deleteOrganization`) | `@uniora/core` |
 | Teams (organizational context) | `storage.teams`, `storage.teamMemberships` | `@uniora/core` |
 | Invitations | `storage.invitations` (use `createInvitationService`) | `@uniora/core` |
 | Identity links | `storage.identityLinks` | `@uniora/core` |

@@ -1,4 +1,5 @@
 import type { UnioraStorage } from "@uniora/core";
+import type { DeletionProbe } from "./deletion-suite.js";
 import type { PolicyProbe } from "./policy-suite.js";
 
 /**
@@ -50,4 +51,6 @@ export interface StorageHarness {
   readonly probe: StorageProbe;
   /** Raw SQL for the policy tamper-resistance assertions. */
   readonly policyProbe: PolicyProbe;
+  /** Raw SQL for the assertions about deleting an organization (what the database itself refuses). */
+  readonly deletionProbe: DeletionProbe;
 }

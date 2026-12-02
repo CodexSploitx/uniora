@@ -9,6 +9,7 @@ export const API_SCOPE_META = {
   "integrations:read": { sensitive: false, group: "read" },
   "audit:read": { sensitive: false, group: "read" },
   "organizations:create": { sensitive: false, group: "provision" },
+  "organizations:delete": { sensitive: true, group: "provision" },
   "profiles:write": { sensitive: false, group: "provision" },
   "events:publish": { sensitive: false, group: "provision" },
   "organization-keys:verify": { sensitive: false, group: "provision" },

@@ -21,7 +21,7 @@ Standard action names are in `AUDIT_ACTIONS` (`isStandardAuditAction(name)` tell
 
 | Area | Actions |
 | --- | --- |
-| Organization | `organization.created`, `.renamed`, `.updated`, `.status_changed`, `.ownership_transferred` |
+| Organization | `organization.created`, `.renamed`, `.updated`, `.status_changed`, `.ownership_transferred`, `.deletion_started`, `.deleted` (the last two are written by [`deleteOrganization`](organization-deletion.md)) |
 | Membership | `membership.created`, `.deleted`, `.left`, `.blocked`, `.suspended`, `.unblocked`, `.role_assigned`, `.role_unassigned`, `.owner_role_assigned`, `.owner_role_unassigned` |
 | Role | `role.created`, `.owner_created`, `.renamed`, `.updated`, `.cloned`, `.permissions_replaced`, `.deleted`, `.permission_granted`, `.permission_revoked` |
 | Permission | `permission.registered`, `.unregistered` |
@@ -72,7 +72,7 @@ const page = await storage.auditLogs.search({
 
 ```ts
 const report = await storage.auditLogs.verifyIntegrity();
-// { ok, checked, head?: { position, hash }, anchor?, pruned?, broken?: { id, reason } }
+// { ok, checked, head?: { position, hash }, anchor?, pruned?, erased?: { entries, unaccounted }, broken?: { id, reason } }
 ```
 
 `ok: false` names the first entry that doesn't match (`content_mismatch` or `chain_broken`). It is linear in the log size: run it from a scheduled job (and
@@ -99,6 +99,12 @@ const result = await applyAuditRetention(storage, { keep: { years: 5 }, actor: j
 It removes entries older than the cut-off (never the newest one), writes a checkpoint so the chain keeps verifying, and records `audit_log.pruned`. Export what
 you must keep with `search` **before** it runs, and re-take your external anchor afterwards. In PostgreSQL the pruning function is revoked from `public`: grant it only to
 the retention job's role ([Hardening §4](hardening.md)). The lower level is `auditLogs.pruneBefore({ before, actor })`.
+
+## Deleting an organization and its trail
+
+When an organization is deleted, its audit entries are either **retained** untouched or **erased** with `audit: "erase"`. Erasing never rewrites a hash: each removed entry leaves
+only its position and hash in an append-only record, so the chain keeps verifying through it and external anchors stay valid. `erased.entries` says how many were removed and
+`erased.unaccounted` how many no deletion vouches for (above 0 makes `ok` false). See [Deleting an organization](organization-deletion.md).
 
 ## Decisions are not audited by default
 

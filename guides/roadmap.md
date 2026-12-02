@@ -4,7 +4,6 @@ What UNIORA does not do yet, and why. Nothing here is promised; it is the list w
 
 ## Next
 
-- **Delete an organization.** Not implemented on purpose. Audit entries reference their organization and are append-only, so deleting one needs a decision first: keep the audit trail with the organization anonymized, or soft-delete (archive) the organization. We lean towards archiving. Until then, remove access by removing members.
 - **Resend and revoke from the CLI** and a `uniora invitations` command for scripting.
 - **Batch checks.** `engine.canAll(identity, organizationId, keys)` and a "what can this user do here" listing, so a UI can render in one round trip instead of one `can` per button.
 

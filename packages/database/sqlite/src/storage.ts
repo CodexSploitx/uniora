@@ -2,6 +2,7 @@ import type { Database } from "better-sqlite3";
 import type { UnioraStorage, UnioraTransaction } from "@uniora/core";
 import { createExecutor, type SqliteExecutor } from "./executor.js";
 import { createOrganizationRepository } from "./repositories/organization.js";
+import { createOrganizationDeletionRepository } from "./repositories/organization-deletion.js";
 import { createMembershipRepository } from "./repositories/membership.js";
 import { createRoleRepository } from "./repositories/role.js";
 import { createPermissionRepository } from "./repositories/permission.js";
@@ -25,6 +26,7 @@ function createTransactionScope(db: SqliteExecutor): UnioraTransaction {
   const auditLogs = createAuditLogRepository(db);
   return {
     organizations: createOrganizationRepository(db),
+    organizationDeletions: createOrganizationDeletionRepository(db),
     memberships: createMembershipRepository(db),
     roles: createRoleRepository(db),
     permissions: createPermissionRepository(db),

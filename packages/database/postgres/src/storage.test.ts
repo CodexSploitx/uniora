@@ -21,7 +21,7 @@ const harness: StorageHarness = {
     await pool.query(
       `truncate table uniora.invitation_roles, uniora.invitations, uniora.membership_roles, uniora.role_permissions, uniora.memberships,
               uniora.roles, uniora.features, uniora.feature_definitions, uniora.permissions,
-              uniora.audit_logs, uniora.audit_log_checkpoints, uniora.identity_links, uniora.identity_profiles, uniora.outbox, uniora.entitlement_definitions, uniora.support_grants, uniora.organizations cascade`,
+              uniora.audit_logs, uniora.audit_log_checkpoints, uniora.audit_log_erasures, uniora.deleted_organizations, uniora.identity_links, uniora.identity_profiles, uniora.outbox, uniora.entitlement_definitions, uniora.support_grants, uniora.organizations cascade`,
     );
   },
   storage: () => createPostgresStorage(pool),
@@ -69,6 +69,30 @@ const harness: StorageHarness = {
       await withoutAuditProtection(`delete from uniora.audit_logs where id = '${id.replace(/'/g, "''")}'`);
     },
   },
+  deletionProbe: {
+    attemptRawOrganizationDelete: (id) => attempt(`delete from uniora.organizations where id = $1`, [id]),
+    attemptRawReactivate: (id) => attempt(`update uniora.organizations set status = 'active' where id = $1`, [id]),
+    attemptAuditForUnknownOrganization: () =>
+      attempt(`insert into uniora.audit_logs (id, organization_id, actor_provider, actor_subject, action) values ('ghost-entry', 'ghost', 'p', 's', 'a.b')`, []),
+    attemptAuditDelete: (id) => attempt(`delete from uniora.audit_logs where id = $1`, [id]),
+    attemptTombstoneUpdate: (id) => attempt(`update uniora.deleted_organizations set reason = 'tampered' where id = $1`, [id]),
+    async tamperEraseAuditEntry(id) {
+      // All it takes is write access to the table: an erasure record and the delete it permits. The report is what notices.
+      const safe = id.replace(/'/g, "''");
+      await withoutAuditProtection(
+        `insert into uniora.audit_log_erasures (seq, hash) select seq, hash from uniora.audit_logs where id = '${safe}';
+         delete from uniora.audit_logs where id = '${safe}'`,
+      );
+    },
+    async countOrganizationRows(organizationId) {
+      let total = 0;
+      for (const table of ["memberships", "roles", "features", "invitations", "teams", "support_grants", "policies", "organization_deletions", "organizations"]) {
+        const column = table === "organizations" ? "id" : "organization_id";
+        total += Number((await pool.query<{ n: string }>(`select count(*)::text as n from uniora.${table} where ${column} = $1`, [organizationId])).rows[0]!.n);
+      }
+      return total;
+    },
+  },
   policyProbe: {
     updateRevisionDirectly: (policyId, revision) => attempt(`update uniora.policy_revisions set note = 'tampered' where policy_id = $1 and revision = $2`, [policyId, revision]),
     deleteRevisionDirectly: (policyId, revision) => attempt(`delete from uniora.policy_revisions where policy_id = $1 and revision = $2`, [policyId, revision]),
@@ -114,7 +138,15 @@ const harness: StorageHarness = {
         client.release();
       }
     },
-    deleteOrganizationDirectly: (organizationId) => attempt(`delete from uniora.organizations where id = $1`, [organizationId]),
+    // The way a deletion legitimately starts: the job row first. (A plain DELETE without it is refused by the guard trigger.)
+    deleteOrganizationDirectly: async (organizationId) => {
+      await pool.query(
+        `insert into uniora.organization_deletions (organization_id, requested_by_provider, requested_by_subject, reason, audit_mode, removed)
+         values ($1, 'p', 's', 'probe', 'retain', '{}'::jsonb) on conflict do nothing`,
+        [organizationId],
+      );
+      return attempt(`delete from uniora.organizations where id = $1`, [organizationId]);
+    },
     async countRows(organizationId) {
       const count = async (table: string) =>
         Number((await pool.query<{ n: string }>(`select count(*)::text as n from uniora.${table} where organization_id = $1`, [organizationId])).rows[0]!.n);

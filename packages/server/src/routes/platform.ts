@@ -6,6 +6,7 @@ import { defineRoute } from "../route.js";
 import { s } from "../schema.js";
 import { IdentityOutput, PageQuery, decodeCursor, id, pageOf, pageSize, toPage } from "./common.js";
 import { toJson, versioned, withEtag } from "./delegated.js";
+import { DELETION_BODY, DeletionOut, deletionBudgetMs, toDeletionOut } from "./deletion.js";
 import { ORG_STATUSES, OrganizationOut } from "./schemas.js";
 
 const PLATFORM_NOTE =
@@ -345,6 +346,27 @@ export const platformRoutes = [
     response: OrganizationOut,
     errors: [...WRITE_ERRORS, "platform_organization_not_found"],
     handler: async (ctx, { params, body }) => (await run(ctx, "setOrganizationStatus", { organizationId: params.organizationId, status: body.status, ...(body.reason !== undefined ? { reason: body.reason } : {}) })) as never,
+  }),
+
+  defineRoute({
+    id: "platformOrganizations.delete",
+    method: "POST",
+    path: "/v1/platform/organizations/:organizationId/delete",
+    summary: "Delete an organization for good",
+    description: `Archives the organization, removes it in short batches and leaves only a tombstone without name or slug; its id is never reused. \`audit\` is required: \`retain\` keeps the organization's audit entries, \`erase\` removes them while the hash chain keeps verifying. The call works for a part of the server's request time limit and then answers \`state: "deleting"\`: send the SAME request again to continue (it is idempotent). \`If-Match\` refuses a stale copy of the organization when the deletion starts. Needs \`platform.organizations.delete\`, a permission of its own that \`platform.organizations.manage\` does not include. Recorded in the platform audit log (\`platform.organization_deletion_started\`) and in the organization's own trail.${PLATFORM_NOTE}`,
+    scope: "platform:admin",
+    platform: true,
+    allOrganizations: true,
+    write: true,
+    ifMatch: true,
+    params: organizationParams,
+    body: DELETION_BODY,
+    response: DeletionOut,
+    errors: [...WRITE_ERRORS, "platform_organization_not_found", "organization_not_found", "organization_confirmation_mismatch", "organization_deletion_invalid", "organization_deletion_conflict", "organization_version_conflict"],
+    async handler(ctx, { params, body }) {
+      const result = (await run(ctx, "deleteOrganization", { organizationId: params.organizationId, ...body, budgetMs: deletionBudgetMs(ctx), ...versioned(ctx) })) as { deletion: Parameters<typeof toDeletionOut>[0] };
+      return toDeletionOut(result.deletion) as never;
+    },
   }),
 
   defineRoute({

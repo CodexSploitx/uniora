@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { defineIntegrationConformance, type IntegrationHarness } from "@uniora/storage-conformance";
 import { applyMigrations } from "./migrate.js";
-import { AUDIT_APPEND_ONLY_TRIGGERS } from "./migrations/0003_audit_log_integrity.js";
+import { AUDIT_APPEND_ONLY_TRIGGERS_V2, DELETION_RECORD_TRIGGERS, ORGANIZATION_GUARD_TRIGGERS } from "./migrations/0036_organization_deletion.js";
 import { AUDIT_CHECKPOINT_TRIGGERS } from "./migrations/0007_audit_log_retention.js";
 import { createSqliteIntegrationStorage } from "./integration-storage.js";
 import { createSqliteStorage } from "./storage.js";
@@ -48,10 +48,18 @@ const harness: IntegrationHarness = {
       delete from uniora_audit_logs;
       delete from uniora_identity_links;
       delete from uniora_identity_profiles;
+      drop trigger if exists uniora_organizations_guard_delete;
+      drop trigger if exists uniora_audit_log_erasures_no_delete;
+      drop trigger if exists uniora_deleted_organizations_no_delete;
+      delete from uniora_audit_log_erasures;
+      delete from uniora_deleted_organizations;
+      delete from uniora_organization_deletions;
       delete from uniora_organizations;
     `);
-    db.exec(AUDIT_APPEND_ONLY_TRIGGERS);
+    db.exec(AUDIT_APPEND_ONLY_TRIGGERS_V2);
     db.exec(AUDIT_CHECKPOINT_TRIGGERS);
+    db.exec(DELETION_RECORD_TRIGGERS);
+    db.exec(ORGANIZATION_GUARD_TRIGGERS);
   },
   organizations: () => createSqliteStorage(db),
   integration: () => createSqliteIntegrationStorage(db),

@@ -24,6 +24,17 @@ const byId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1
  * storage tells it which organizations exist.
  */
 export function createMemoryPolicyRepository(organizationExists: (organizationId: string) => boolean): PolicyRepository {
+  return createMemoryPolicyStore(organizationExists).repository;
+}
+
+/**
+ * The same repository plus the door the memory storage uses when it deletes an organization: `purgeOrganization` removes
+ * every policy of it, whatever its status (the databases do it with the foreign key's cascade). Returns how many it removed.
+ */
+export function createMemoryPolicyStore(organizationExists: (organizationId: string) => boolean): {
+  repository: PolicyRepository;
+  purgeOrganization(organizationId: string): number;
+} {
   const policies = new Map<string, Policy>();
   const revisions = new Map<string, PolicyRevision[]>();
   const setRevisions = new Map<string, number>();
@@ -92,7 +103,7 @@ export function createMemoryPolicyRepository(organizationExists: (organizationId
     return clone(saved);
   }
 
-  return {
+  const repository: PolicyRepository = {
     async create(input) {
       assertPolicyAuthorization(input.authorization, { organizationId: input.organizationId, operation: "policy.create", actor: input.createdBy });
       const valid = assertValidCreatePolicy(input);
@@ -263,6 +274,20 @@ export function createMemoryPolicyRepository(organizationExists: (organizationId
 
     async setRevision(organizationId) {
       return setRevisions.get(organizationId) ?? 0;
+    },
+  };
+
+  return {
+    repository,
+    purgeOrganization(organizationId) {
+      let removed = 0;
+      for (const policy of inOrganization(organizationId)) {
+        policies.delete(policy.id);
+        revisions.delete(policy.id);
+        removed += 1;
+      }
+      setRevisions.delete(organizationId);
+      return removed;
     },
   };
 }

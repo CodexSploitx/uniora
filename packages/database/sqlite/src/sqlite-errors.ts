@@ -43,3 +43,13 @@ export function violatedExactly(error: unknown, columns: readonly string[]): boo
   const violated = violatedColumns(error);
   return violated.length === columns.length && columns.every((column) => violated.includes(column));
 }
+
+/**
+ * The text a trigger of ours raised (`select raise(abort, 'code: why')`), without the driver's wrapper, or `undefined` for any
+ * other error. Lets a repository turn a database-level refusal into the stable error code its first words name.
+ */
+export function raisedMessage(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === "string" ? message : undefined;
+}

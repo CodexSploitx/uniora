@@ -15,6 +15,7 @@ afterEach(async () => {
 
 async function serve() {
   const storage = createMemoryStorage();
+  await storage.organizations.create({ id: "org-1", name: "Acme", slug: "acme" });
   const platform = createMemoryPlatformStorage({ auditLogs: storage.auditLogs });
   await bootstrapPlatform({ platform, admin: root });
   const service = createPlatformService({ platform, storage });
@@ -25,6 +26,7 @@ async function serve() {
   const app = express();
   app.use(express.json());
   app.post("/admin/roles", platformCommand(service, { command: "createRole", resolve }));
+  app.post("/admin/organizations/:organizationId/delete", platformCommand(service, { command: "deleteOrganization", resolve }));
   app.get("/admin/secret", requirePlatformPermission(createPlatformEngine(platform), { permission: "platform.billing.refund", resolve }), (_req, res) => {
     res.json({ ok: true });
   });
@@ -57,6 +59,22 @@ describe("platformCommand / requirePlatformPermission", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ key: "support", permissions: ["platform.audit.read"] });
     expect((await call(`${base}/admin/roles`, "root", { body: { key: "x_role", name: "X", permissions: [], actor: intruder } })).status).toBe(400);
+  });
+
+  it("deletes an organization through the command and answers the refusals as 4xx, never 500", async () => {
+    const { base } = await serve();
+    const url = `${base}/admin/organizations/org-1/delete`;
+    const input = { confirmSlug: "acme", reason: "Customer left", audit: "retain" };
+    expect((await call(url, null, { body: input })).status).toBe(401);
+    expect((await call(url, "intruder", { body: input })).status).toBe(403);
+    const wrong = await call(url, "root", { body: { ...input, confirmSlug: "nope" } });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toMatchObject({ error: "organization_confirmation_mismatch" });
+    expect((await call(`${base}/admin/organizations/ghost/delete`, "root", { body: input })).status).toBe(404);
+    expect((await call(url, "root", { body: { ...input, audit: "maybe" } })).status).toBe(400);
+    const done = await call(url, "root", { body: input });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ state: "deleted", deletion: { id: "org-1", audit: "retain" } });
   });
 
   it("guards your own routes with a platform permission", async () => {

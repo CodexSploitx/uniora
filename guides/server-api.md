@@ -60,6 +60,7 @@ Errors are `application/problem+json` (RFC 9457):
 | `check` | Ask whether an identity may do something (can, authorize, access checks, snapshots). |
 | `organizations:read` | Read organizations, members, roles, permissions, features, teams and policies. |
 | `organizations:create` | Create an organization together with its first Owner. |
+| `organizations:delete` | Delete an organization for good (its data goes; a tombstone stays). Irreversible: give it only to a trusted backend or job, with every organization. **Sensitive.** |
 | `profiles:write` | Store the name, e-mail and avatar URL of the people of your application. A person's profile is the same in every organization, so it needs a client with every organization. |
 | `members:write` | Assign and remove roles, block, suspend and remove members, on behalf of a user. **Sensitive.** |
 | `roles:write` | Create, edit and delete roles and their permissions, on behalf of a user. **Sensitive.** |
@@ -87,6 +88,9 @@ Errors are `application/problem+json` (RFC 9457):
   - [`GET /v1/organizations/:organizationId`](#organizations-get): Get an organization
   - [`GET /v1/organizations/:organizationId/features`](#organizations-features): What an organization has unlocked
   - [`POST /v1/organizations`](#organizations-create): Create an organization with its first Owner
+  - [`POST /v1/organizations/:organizationId/delete`](#organizations-delete): Delete an organization for good
+  - [`GET /v1/organizations/:organizationId/deletion`](#organizations-deletion): Read the deletion of an organization
+  - [`GET /v1/organization-deletions`](#organizations-deletions): List deleted organizations or deletions in progress
 - **Members**
   - [`GET /v1/organizations/:organizationId/members`](#members-list): List an organization's members
   - [`GET /v1/organizations/:organizationId/members/:membershipId`](#members-get): Get a member
@@ -182,6 +186,7 @@ Errors are `application/problem+json` (RFC 9457):
   - [`DELETE /v1/platform/members/:memberId/roles/:roleId`](#platformmembers-unassignrole): Take a role from a platform member
   - [`GET /v1/platform/organizations`](#platformorganizations-list): List every organization
   - [`PUT /v1/platform/organizations/:organizationId/status`](#platformorganizations-setstatus): Suspend, archive or reactivate an organization
+  - [`POST /v1/platform/organizations/:organizationId/delete`](#platformorganizations-delete): Delete an organization for good
   - [`POST /v1/platform/support-grants`](#platformsupport-grant): Open support access to an organization
   - [`POST /v1/platform/support-grants/:grantId/revoke`](#platformsupport-revoke): End a support grant now
 - **Audit log**
@@ -1251,6 +1256,535 @@ HTTP/1.1 201 Created
 }
 ```
 
+**Example: An organization that will be deleted**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Idempotency-Key: scratch-co' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Scratch Co",
+    "slug": "scratch-co",
+    "owner": {
+      "subject": "founder-9"
+    }
+  }'
+```
+
+```ts
+const result = await uniora.organizations.create(
+  {
+    name: "Scratch Co",
+    slug: "scratch-co",
+    owner: { subject: "founder-9" },
+  },
+  { idempotencyKey: "scratch-co" },
+);
+```
+
+```http
+HTTP/1.1 201 Created
+
+{
+  "organization": {
+    "id": "org_EXAMPLE0004_____________",
+    "slug": "scratch-co",
+    "name": "Scratch Co",
+    "status": "active",
+    "createdAt": "2026-03-02T09:17:00.000Z",
+    "version": 1
+  },
+  "ownerRole": {
+    "id": "role_EXAMPLE0005_____________",
+    "organizationId": "org_EXAMPLE0004_____________",
+    "key": "owner",
+    "name": "Owner",
+    "isOwnerRole": true,
+    "isSystem": false,
+    "version": 1
+  },
+  "membership": {
+    "id": "mem_EXAMPLE0006_____________",
+    "organizationId": "org_EXAMPLE0004_____________",
+    "identity": {
+      "provider": "main",
+      "subject": "founder-9"
+    },
+    "roleIds": [
+      "role_EXAMPLE0005_____________"
+    ],
+    "status": "active",
+    "createdAt": "2026-03-02T09:18:00.000Z",
+    "updatedAt": "2026-03-02T09:19:00.000Z",
+    "version": 1
+  }
+}
+```
+
+**Example: Another one, for the platform**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Idempotency-Key: globex-spare' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Globex Spare",
+    "slug": "globex-spare",
+    "owner": {
+      "subject": "founder-10"
+    }
+  }'
+```
+
+```ts
+const result = await uniora.organizations.create(
+  {
+    name: "Globex Spare",
+    slug: "globex-spare",
+    owner: { subject: "founder-10" },
+  },
+  { idempotencyKey: "globex-spare" },
+);
+```
+
+```http
+HTTP/1.1 201 Created
+
+{
+  "organization": {
+    "id": "org_EXAMPLE0007_____________",
+    "slug": "globex-spare",
+    "name": "Globex Spare",
+    "status": "active",
+    "createdAt": "2026-03-02T09:20:00.000Z",
+    "version": 1
+  },
+  "ownerRole": {
+    "id": "role_EXAMPLE0008_____________",
+    "organizationId": "org_EXAMPLE0007_____________",
+    "key": "owner",
+    "name": "Owner",
+    "isOwnerRole": true,
+    "isSystem": false,
+    "version": 1
+  },
+  "membership": {
+    "id": "mem_EXAMPLE0009_____________",
+    "organizationId": "org_EXAMPLE0007_____________",
+    "identity": {
+      "provider": "main",
+      "subject": "founder-10"
+    },
+    "roleIds": [
+      "role_EXAMPLE0008_____________"
+    ],
+    "status": "active",
+    "createdAt": "2026-03-02T09:21:00.000Z",
+    "updatedAt": "2026-03-02T09:22:00.000Z",
+    "version": 1
+  }
+}
+```
+
+### `POST /v1/organizations/:organizationId/delete`  <a id="organizations-delete"></a>
+
+**Delete an organization for good** · operation `organizations.delete`
+
+Archives the organization (everybody is locked out, and it can never be reactivated), removes it in short batches and leaves only a tombstone without name or slug; its id is never reused. `audit` is required: `retain` keeps the organization's audit entries, `erase` removes them while the hash chain keeps verifying. The call works for a part of the server's request time limit and then answers `state: "deleting"`: send the SAME request again to continue (it is idempotent, and answers `state: "deleted"` with the tombstone once finished). `If-Match` refuses a stale copy of the organization when the deletion starts. Deleting needs a client that may reach every organization. Nothing in this call authorizes the person behind it: it is for your own trusted backend or job, which decides who may delete.
+
+- **Scope:** `organizations:delete`
+- **Kind:** application (your backend asks as itself)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **Client:** one that may reach every organization (`*`)
+- **`If-Match`:** send the version you last saw; a stale one is a `412` and nothing changes
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `confirmSlug` | string (1–200 chars) | yes | The organization's CURRENT slug, typed back. A different one refuses the request and deletes nothing. |
+| `reason` | string (1–500 chars) | yes | Why. Required; kept in the tombstone and in the audit log. |
+| `audit` | `retain` \| `erase` | yes | What happens to the organization's audit trail. No default: `retain` keeps its entries exactly as they were, `erase` removes them without breaking the hash chain. |
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `state` | `deleting` \| `deleted` | `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. |
+| `organizationId` | string (≤ 200 chars) |  |
+| `requestedBy` | object |  |
+| `requestedBy.provider` | string (≤ 200 chars) |  |
+| `requestedBy.subject` | string (≤ 500 chars) |  |
+| `reason` | string (≤ 500 chars) |  |
+| `audit` | `retain` \| `erase` | What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. |
+| `requestedAt` | string (date-time), may be absent | When the deletion was requested. Present while `deleting`. |
+| `createdAt` | string (date-time), may be absent | When the organization was created. Present once `deleted`. |
+| `deletedAt` | string (date-time), may be absent | When it was deleted. Present once `deleted`. |
+| `removed` | object | How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. |
+| `removed.members` | integer (0–…) | Memberships removed so far. |
+| `removed.invitations` | integer (0–…) | Invitations removed so far. |
+| `removed.teams` | integer (0–…) | Teams removed so far. |
+| `removed.supportGrants` | integer (0–…) | Support grants removed so far. |
+| `removed.outboxEvents` | integer (0–…) | Outbox events removed so far (only with `erase`). |
+| `removed.auditEntries` | integer (0–…) | Audit entries erased so far (only with `erase`). |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `organization_confirmation_mismatch`
+- `400` `organization_deletion_invalid`
+- `404` `organization_not_found`
+- `409` `organization_deletion_conflict`
+- `412` `organization_version_conflict`
+
+**Example: The slug must be typed back, or nothing is deleted**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_EXAMPLE0004_____________/delete" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "confirmSlug": "scratch",
+    "reason": "Customer asked for erasure, ticket 4821",
+    "audit": "erase"
+  }'
+```
+
+```ts
+await uniora.organizations.delete(
+  {
+    organizationId: "org_EXAMPLE0004_____________",
+    confirmSlug: "scratch",
+    reason: "Customer asked for erasure, ticket 4821",
+    audit: "erase",
+  },
+);
+```
+
+```http
+HTTP/1.1 400 Bad Request
+
+{
+  "type": "urn:uniora:error:organization_confirmation_mismatch",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "organization_confirmation_mismatch",
+  "requestId": "req_xxxxxxxxxxxxxxx5"
+}
+```
+
+**Example: Delete it for good, erasing its audit trail**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_EXAMPLE0004_____________/delete" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "confirmSlug": "scratch-co",
+    "reason": "Customer asked for erasure, ticket 4821",
+    "audit": "erase"
+  }'
+```
+
+```ts
+const result = await uniora.organizations.delete(
+  {
+    organizationId: "org_EXAMPLE0004_____________",
+    confirmSlug: "scratch-co",
+    reason: "Customer asked for erasure, ticket 4821",
+    audit: "erase",
+  },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "state": "deleted",
+  "organizationId": "org_EXAMPLE0004_____________",
+  "requestedBy": {
+    "provider": "uniora-api",
+    "subject": "apc_EXAMPLE00001"
+  },
+  "reason": "Customer asked for erasure, ticket 4821",
+  "audit": "erase",
+  "createdAt": "2026-03-02T09:23:00.000Z",
+  "deletedAt": "2026-03-02T09:24:00.000Z",
+  "removed": {
+    "members": 1,
+    "invitations": 0,
+    "teams": 0,
+    "supportGrants": 0,
+    "outboxEvents": 1,
+    "auditEntries": 3
+  }
+}
+```
+
+**Example: Repeating it answers the same tombstone**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_EXAMPLE0004_____________/delete" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "confirmSlug": "scratch-co",
+    "reason": "Customer asked for erasure, ticket 4821",
+    "audit": "erase"
+  }'
+```
+
+```ts
+const result = await uniora.organizations.delete(
+  {
+    organizationId: "org_EXAMPLE0004_____________",
+    confirmSlug: "scratch-co",
+    reason: "Customer asked for erasure, ticket 4821",
+    audit: "erase",
+  },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "state": "deleted",
+  "organizationId": "org_EXAMPLE0004_____________",
+  "requestedBy": {
+    "provider": "uniora-api",
+    "subject": "apc_EXAMPLE00001"
+  },
+  "reason": "Customer asked for erasure, ticket 4821",
+  "audit": "erase",
+  "createdAt": "2026-03-02T09:25:00.000Z",
+  "deletedAt": "2026-03-02T09:26:00.000Z",
+  "removed": {
+    "members": 1,
+    "invitations": 0,
+    "teams": 0,
+    "supportGrants": 0,
+    "outboxEvents": 1,
+    "auditEntries": 3
+  }
+}
+```
+
+### `GET /v1/organizations/:organizationId/deletion`  <a id="organizations-deletion"></a>
+
+**Read the deletion of an organization** · operation `organizations.deletion`
+
+The deletion in progress (`state: "deleting"`) or the tombstone of a finished one (`state: "deleted"`); `organization_deletion_not_found` when this organization was never deleted. Needs a client that may reach every organization, because a deleted organization is on nobody's allowlist.
+
+- **Scope:** `organizations:read`
+- **Kind:** application (your backend asks as itself)
+- **Changes data:** no
+- **Client:** one that may reach every organization (`*`)
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `state` | `deleting` \| `deleted` | `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. |
+| `organizationId` | string (≤ 200 chars) |  |
+| `requestedBy` | object |  |
+| `requestedBy.provider` | string (≤ 200 chars) |  |
+| `requestedBy.subject` | string (≤ 500 chars) |  |
+| `reason` | string (≤ 500 chars) |  |
+| `audit` | `retain` \| `erase` | What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. |
+| `requestedAt` | string (date-time), may be absent | When the deletion was requested. Present while `deleting`. |
+| `createdAt` | string (date-time), may be absent | When the organization was created. Present once `deleted`. |
+| `deletedAt` | string (date-time), may be absent | When it was deleted. Present once `deleted`. |
+| `removed` | object | How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. |
+| `removed.members` | integer (0–…) | Memberships removed so far. |
+| `removed.invitations` | integer (0–…) | Invitations removed so far. |
+| `removed.teams` | integer (0–…) | Teams removed so far. |
+| `removed.supportGrants` | integer (0–…) | Support grants removed so far. |
+| `removed.outboxEvents` | integer (0–…) | Outbox events removed so far (only with `erase`). |
+| `removed.auditEntries` | integer (0–…) | Audit entries erased so far (only with `erase`). |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `404` `organization_deletion_not_found`
+
+**Example: Read the tombstone**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organizations/org_EXAMPLE0004_____________/deletion" \
+  -H "Authorization: Bearer $UNIORA_API_KEY"
+```
+
+```ts
+const result = await uniora.organizations.deletion(
+  { organizationId: "org_EXAMPLE0004_____________" },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "state": "deleted",
+  "organizationId": "org_EXAMPLE0004_____________",
+  "requestedBy": {
+    "provider": "uniora-api",
+    "subject": "apc_EXAMPLE00001"
+  },
+  "reason": "Customer asked for erasure, ticket 4821",
+  "audit": "erase",
+  "createdAt": "2026-03-02T09:27:00.000Z",
+  "deletedAt": "2026-03-02T09:28:00.000Z",
+  "removed": {
+    "members": 1,
+    "invitations": 0,
+    "teams": 0,
+    "supportGrants": 0,
+    "outboxEvents": 1,
+    "auditEntries": 3
+  }
+}
+```
+
+**Example: An organization that was never deleted**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organizations/org_acme/deletion" \
+  -H "Authorization: Bearer $UNIORA_API_KEY"
+```
+
+```ts
+await uniora.organizations.deletion({ organizationId: "org_acme" });
+```
+
+```http
+HTTP/1.1 404 Not Found
+
+{
+  "type": "urn:uniora:error:organization_deletion_not_found",
+  "title": "Not Found",
+  "status": 404,
+  "code": "organization_deletion_not_found",
+  "requestId": "req_xxxxxxxxxxxxxxx6"
+}
+```
+
+### `GET /v1/organization-deletions`  <a id="organizations-deletions"></a>
+
+**List deleted organizations or deletions in progress** · operation `organizations.deletions`
+
+`state=deleted` (the default) lists tombstones, newest first; `state=deleting` lists the deletions in progress, oldest request first, for a janitor that continues what a crash left half way (repeat the `organizations.delete` call of each). Keyset paged. Needs a client that may reach every organization.
+
+- **Scope:** `organizations:read`
+- **Kind:** application (your backend asks as itself)
+- **Changes data:** no
+- **Client:** one that may reach every organization (`*`)
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `limit` | integer (1–1000) | no | (query) Items per page. At most the server's maximum (100 unless configured). |
+| `cursor` | string (1–600 chars) | no | (query) The `nextCursor` of the previous page. |
+| `state` | `deleting` \| `deleted` | no | (query) Default `deleted`. |
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `items` | array (≤ 1000) |  |
+| `items[].state` | `deleting` \| `deleted` | `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. |
+| `items[].organizationId` | string (≤ 200 chars) |  |
+| `items[].requestedBy` | object |  |
+| `items[].requestedBy.provider` | string (≤ 200 chars) |  |
+| `items[].requestedBy.subject` | string (≤ 500 chars) |  |
+| `items[].reason` | string (≤ 500 chars) |  |
+| `items[].audit` | `retain` \| `erase` | What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. |
+| `items[].requestedAt` | string (date-time), may be absent | When the deletion was requested. Present while `deleting`. |
+| `items[].createdAt` | string (date-time), may be absent | When the organization was created. Present once `deleted`. |
+| `items[].deletedAt` | string (date-time), may be absent | When it was deleted. Present once `deleted`. |
+| `items[].removed` | object | How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. |
+| `items[].removed.members` | integer (0–…) | Memberships removed so far. |
+| `items[].removed.invitations` | integer (0–…) | Invitations removed so far. |
+| `items[].removed.teams` | integer (0–…) | Teams removed so far. |
+| `items[].removed.supportGrants` | integer (0–…) | Support grants removed so far. |
+| `items[].removed.outboxEvents` | integer (0–…) | Outbox events removed so far (only with `erase`). |
+| `items[].removed.auditEntries` | integer (0–…) | Audit entries erased so far (only with `erase`). |
+| `nextCursor` | string (≤ 600 chars) or `null` | Pass it back as `cursor` for the next page; `null` on the last one. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `invalid_cursor`
+
+**Example: The deleted organizations, newest first**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organization-deletions?limit=10" \
+  -H "Authorization: Bearer $UNIORA_API_KEY"
+```
+
+```ts
+const result = await uniora.organizations.deletions({ limit: 10 });
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "items": [
+    {
+      "state": "deleted",
+      "organizationId": "org_EXAMPLE0004_____________",
+      "requestedBy": {
+        "provider": "uniora-api",
+        "subject": "apc_EXAMPLE00001"
+      },
+      "reason": "Customer asked for erasure, ticket 4821",
+      "audit": "erase",
+      "createdAt": "2026-03-02T09:29:00.000Z",
+      "deletedAt": "2026-03-02T09:30:00.000Z",
+      "removed": {
+        "members": 1,
+        "invitations": 0,
+        "teams": 0,
+        "supportGrants": 0,
+        "outboxEvents": 1,
+        "auditEntries": 3
+      }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+**Example: The deletions still in progress (a janitor continues them)**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organization-deletions?limit=10&state=deleting" \
+  -H "Authorization: Bearer $UNIORA_API_KEY"
+```
+
+```ts
+const result = await uniora.organizations.deletions({ state: "deleting", limit: 10 });
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
 ## Members
 
 An organization's members, and what an end user may change about them.
@@ -1336,8 +1870,8 @@ HTTP/1.1 200 OK
         "role_viewer"
       ],
       "status": "active",
-      "createdAt": "2026-03-02T09:17:00.000Z",
-      "updatedAt": "2026-03-02T09:18:00.000Z",
+      "createdAt": "2026-03-02T09:31:00.000Z",
+      "updatedAt": "2026-03-02T09:32:00.000Z",
       "profile": {
         "displayName": "Ana Pérez",
         "email": "ana@example.com",
@@ -1354,8 +1888,8 @@ HTTP/1.1 200 OK
       },
       "roleIds": [],
       "status": "active",
-      "createdAt": "2026-03-02T09:19:00.000Z",
-      "updatedAt": "2026-03-02T09:20:00.000Z",
+      "createdAt": "2026-03-02T09:33:00.000Z",
+      "updatedAt": "2026-03-02T09:34:00.000Z",
       "profile": {
         "displayName": "Bob Ruiz"
       },
@@ -1372,8 +1906,8 @@ HTTP/1.1 200 OK
         "role_manager"
       ],
       "status": "active",
-      "createdAt": "2026-03-02T09:21:00.000Z",
-      "updatedAt": "2026-03-02T09:22:00.000Z",
+      "createdAt": "2026-03-02T09:35:00.000Z",
+      "updatedAt": "2026-03-02T09:36:00.000Z",
       "version": 1
     },
     {
@@ -1387,8 +1921,8 @@ HTTP/1.1 200 OK
         "role_owner"
       ],
       "status": "active",
-      "createdAt": "2026-03-02T09:23:00.000Z",
-      "updatedAt": "2026-03-02T09:24:00.000Z",
+      "createdAt": "2026-03-02T09:37:00.000Z",
+      "updatedAt": "2026-03-02T09:38:00.000Z",
       "version": 1
     }
   ],
@@ -1469,8 +2003,8 @@ HTTP/1.1 200 OK
     "role_viewer"
   ],
   "status": "active",
-  "createdAt": "2026-03-02T09:25:00.000Z",
-  "updatedAt": "2026-03-02T09:26:00.000Z",
+  "createdAt": "2026-03-02T09:39:00.000Z",
+  "updatedAt": "2026-03-02T09:40:00.000Z",
   "profile": {
     "displayName": "Ana Pérez",
     "email": "ana@example.com",
@@ -1578,8 +2112,8 @@ ETag: "2"
     "role_viewer"
   ],
   "status": "active",
-  "createdAt": "2026-03-02T09:27:00.000Z",
-  "updatedAt": "2026-03-02T09:28:00.000Z",
+  "createdAt": "2026-03-02T09:41:00.000Z",
+  "updatedAt": "2026-03-02T09:42:00.000Z",
   "version": 2
 }
 ```
@@ -1611,7 +2145,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "access_self_change",
-  "requestId": "req_xxxxxxxxxxxxxxx5"
+  "requestId": "req_xxxxxxxxxxxxxxx7"
 }
 ```
 
@@ -1642,7 +2176,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "forbidden",
-  "requestId": "req_xxxxxxxxxxxxxxx6"
+  "requestId": "req_xxxxxxxxxxxxxxx8"
 }
 ```
 
@@ -1743,8 +2277,8 @@ ETag: "3"
   },
   "roleIds": [],
   "status": "active",
-  "createdAt": "2026-03-02T09:29:00.000Z",
-  "updatedAt": "2026-03-02T09:30:00.000Z",
+  "createdAt": "2026-03-02T09:43:00.000Z",
+  "updatedAt": "2026-03-02T09:44:00.000Z",
   "version": 3
 }
 ```
@@ -1848,10 +2382,10 @@ ETag: "4"
   },
   "roleIds": [],
   "status": "blocked",
-  "createdAt": "2026-03-02T09:31:00.000Z",
-  "updatedAt": "2026-03-02T09:32:00.000Z",
+  "createdAt": "2026-03-02T09:45:00.000Z",
+  "updatedAt": "2026-03-02T09:46:00.000Z",
   "blocked": {
-    "at": "2026-03-02T09:33:00.000Z"
+    "at": "2026-03-02T09:47:00.000Z"
   },
   "version": 4
 }
@@ -1893,10 +2427,10 @@ ETag: "6"
   },
   "roleIds": [],
   "status": "blocked",
-  "createdAt": "2026-03-02T09:34:00.000Z",
-  "updatedAt": "2026-03-02T09:35:00.000Z",
+  "createdAt": "2026-03-02T09:48:00.000Z",
+  "updatedAt": "2026-03-02T09:49:00.000Z",
   "blocked": {
-    "at": "2026-03-02T09:36:00.000Z"
+    "at": "2026-03-02T09:50:00.000Z"
   },
   "version": 6
 }
@@ -2005,10 +2539,10 @@ ETag: "8"
   },
   "roleIds": [],
   "status": "suspended",
-  "createdAt": "2026-03-02T09:37:00.000Z",
-  "updatedAt": "2026-03-02T09:38:00.000Z",
+  "createdAt": "2026-03-02T09:51:00.000Z",
+  "updatedAt": "2026-03-02T09:52:00.000Z",
   "blocked": {
-    "at": "2026-03-02T09:39:00.000Z",
+    "at": "2026-03-02T09:53:00.000Z",
     "until": "2099-01-01T00:00:00.000Z"
   },
   "version": 8
@@ -2100,7 +2634,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "forbidden",
-  "requestId": "req_xxxxxxxxxxxxxxx7"
+  "requestId": "req_xxxxxxxxxxxxxxx9"
 }
 ```
 
@@ -2132,8 +2666,8 @@ ETag: "5"
   },
   "roleIds": [],
   "status": "active",
-  "createdAt": "2026-03-02T09:40:00.000Z",
-  "updatedAt": "2026-03-02T09:41:00.000Z",
+  "createdAt": "2026-03-02T09:54:00.000Z",
+  "updatedAt": "2026-03-02T09:55:00.000Z",
   "version": 5
 }
 ```
@@ -2166,8 +2700,8 @@ ETag: "7"
   },
   "roleIds": [],
   "status": "active",
-  "createdAt": "2026-03-02T09:42:00.000Z",
-  "updatedAt": "2026-03-02T09:43:00.000Z",
+  "createdAt": "2026-03-02T09:56:00.000Z",
+  "updatedAt": "2026-03-02T09:57:00.000Z",
   "version": 7
 }
 ```
@@ -2200,8 +2734,8 @@ ETag: "9"
   },
   "roleIds": [],
   "status": "active",
-  "createdAt": "2026-03-02T09:44:00.000Z",
-  "updatedAt": "2026-03-02T09:45:00.000Z",
+  "createdAt": "2026-03-02T09:58:00.000Z",
+  "updatedAt": "2026-03-02T09:59:00.000Z",
   "version": 9
 }
 ```
@@ -2808,7 +3342,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "access_escalation",
-  "requestId": "req_xxxxxxxxxxxxxxx8"
+  "requestId": "req_xxxxxxxxxxxxxx1x"
 }
 ```
 
@@ -3203,7 +3737,7 @@ HTTP/1.1 200 OK
       "name": "Legacy exports",
       "defaultEnabled": false,
       "reason": "Retired on 2026-10-01; use the new export instead.",
-      "updatedAt": "2026-03-02T09:46:00.000Z"
+      "updatedAt": "2026-03-02T10:00:00.000Z"
     }
   ],
   "nextCursor": null
@@ -3296,8 +3830,8 @@ HTTP/1.1 200 OK
       "parentId": "00000000-0000-4000-8000-000000000007",
       "metadata": {},
       "settings": {},
-      "createdAt": "2026-03-02T09:47:00.000Z",
-      "updatedAt": "2026-03-02T09:48:00.000Z",
+      "createdAt": "2026-03-02T10:01:00.000Z",
+      "updatedAt": "2026-03-02T10:02:00.000Z",
       "version": 1
     }
   ],
@@ -3381,8 +3915,8 @@ ETag: "1"
     "region": "ES"
   },
   "settings": {},
-  "createdAt": "2026-03-02T09:49:00.000Z",
-  "updatedAt": "2026-03-02T09:50:00.000Z",
+  "createdAt": "2026-03-02T10:03:00.000Z",
+  "updatedAt": "2026-03-02T10:04:00.000Z",
   "version": 1
 }
 ```
@@ -3471,9 +4005,9 @@ HTTP/1.1 200 OK
       "status": "active",
       "responsibility": "member",
       "roleIds": [],
-      "createdAt": "2026-03-02T09:51:00.000Z",
-      "updatedAt": "2026-03-02T09:52:00.000Z",
-      "joinedAt": "2026-03-02T09:53:00.000Z",
+      "createdAt": "2026-03-02T10:05:00.000Z",
+      "updatedAt": "2026-03-02T10:06:00.000Z",
+      "joinedAt": "2026-03-02T10:07:00.000Z",
       "invitedBy": {
         "provider": "main",
         "subject": "mgr"
@@ -3593,8 +4127,8 @@ Location: /v1/organizations/org_acme/teams/00000000-0000-4000-8000-000000000007
     "region": "ES"
   },
   "settings": {},
-  "createdAt": "2026-03-02T09:54:00.000Z",
-  "updatedAt": "2026-03-02T09:55:00.000Z",
+  "createdAt": "2026-03-02T10:08:00.000Z",
+  "updatedAt": "2026-03-02T10:09:00.000Z",
   "version": 1
 }
 ```
@@ -3637,8 +4171,8 @@ Location: /v1/organizations/org_acme/teams/00000000-0000-4000-8000-000000000008
   "parentId": "00000000-0000-4000-8000-000000000007",
   "metadata": {},
   "settings": {},
-  "createdAt": "2026-03-02T09:56:00.000Z",
-  "updatedAt": "2026-03-02T09:57:00.000Z",
+  "createdAt": "2026-03-02T10:10:00.000Z",
+  "updatedAt": "2026-03-02T10:11:00.000Z",
   "version": 1
 }
 ```
@@ -3675,8 +4209,8 @@ Location: /v1/organizations/org_acme/teams/00000000-0000-4000-8000-000000000010
   "status": "active",
   "metadata": {},
   "settings": {},
-  "createdAt": "2026-03-02T09:58:00.000Z",
-  "updatedAt": "2026-03-02T09:59:00.000Z",
+  "createdAt": "2026-03-02T10:12:00.000Z",
+  "updatedAt": "2026-03-02T10:13:00.000Z",
   "version": 1
 }
 ```
@@ -3790,8 +4324,8 @@ ETag: "2"
     "region": "ES"
   },
   "settings": {},
-  "createdAt": "2026-03-02T10:00:00.000Z",
-  "updatedAt": "2026-03-02T10:01:00.000Z",
+  "createdAt": "2026-03-02T10:14:00.000Z",
+  "updatedAt": "2026-03-02T10:15:00.000Z",
   "version": 2
 }
 ```
@@ -3888,7 +4422,7 @@ HTTP/1.1 409 Conflict
   "title": "Conflict",
   "status": 409,
   "code": "team_has_children",
-  "requestId": "req_xxxxxxxxxxxxxxx9"
+  "requestId": "req_xxxxxxxxxxxxxx11"
 }
 ```
 
@@ -3928,10 +4462,10 @@ ETag: "2"
   "parentId": "00000000-0000-4000-8000-000000000007",
   "metadata": {},
   "settings": {},
-  "createdAt": "2026-03-02T10:02:00.000Z",
-  "updatedAt": "2026-03-02T10:03:00.000Z",
+  "createdAt": "2026-03-02T10:16:00.000Z",
+  "updatedAt": "2026-03-02T10:17:00.000Z",
   "archived": {
-    "at": "2026-03-02T10:04:00.000Z",
+    "at": "2026-03-02T10:18:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
@@ -3975,10 +4509,10 @@ ETag: "4"
   "parentId": "00000000-0000-4000-8000-000000000007",
   "metadata": {},
   "settings": {},
-  "createdAt": "2026-03-02T10:05:00.000Z",
-  "updatedAt": "2026-03-02T10:06:00.000Z",
+  "createdAt": "2026-03-02T10:19:00.000Z",
+  "updatedAt": "2026-03-02T10:20:00.000Z",
   "archived": {
-    "at": "2026-03-02T10:07:00.000Z",
+    "at": "2026-03-02T10:21:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
@@ -4079,8 +4613,8 @@ ETag: "3"
   "parentId": "00000000-0000-4000-8000-000000000007",
   "metadata": {},
   "settings": {},
-  "createdAt": "2026-03-02T10:08:00.000Z",
-  "updatedAt": "2026-03-02T10:09:00.000Z",
+  "createdAt": "2026-03-02T10:22:00.000Z",
+  "updatedAt": "2026-03-02T10:23:00.000Z",
   "version": 3
 }
 ```
@@ -4256,9 +4790,9 @@ ETag: "1"
   "status": "active",
   "responsibility": "member",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:10:00.000Z",
-  "updatedAt": "2026-03-02T10:11:00.000Z",
-  "joinedAt": "2026-03-02T10:12:00.000Z",
+  "createdAt": "2026-03-02T10:24:00.000Z",
+  "updatedAt": "2026-03-02T10:25:00.000Z",
+  "joinedAt": "2026-03-02T10:26:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
@@ -4304,8 +4838,8 @@ ETag: "1"
   "status": "pending",
   "responsibility": "member",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:13:00.000Z",
-  "updatedAt": "2026-03-02T10:14:00.000Z",
+  "createdAt": "2026-03-02T10:27:00.000Z",
+  "updatedAt": "2026-03-02T10:28:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
@@ -4405,15 +4939,15 @@ ETag: "2"
   "status": "removed",
   "responsibility": "member",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:15:00.000Z",
-  "updatedAt": "2026-03-02T10:16:00.000Z",
-  "joinedAt": "2026-03-02T10:17:00.000Z",
+  "createdAt": "2026-03-02T10:29:00.000Z",
+  "updatedAt": "2026-03-02T10:30:00.000Z",
+  "joinedAt": "2026-03-02T10:31:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
   },
   "statusChange": {
-    "at": "2026-03-02T10:18:00.000Z",
+    "at": "2026-03-02T10:32:00.000Z",
     "by": {
       "provider": "main",
       "subject": "ana"
@@ -4514,15 +5048,15 @@ ETag: "2"
   "status": "active",
   "responsibility": "member",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:19:00.000Z",
-  "updatedAt": "2026-03-02T10:20:00.000Z",
-  "joinedAt": "2026-03-02T10:21:00.000Z",
+  "createdAt": "2026-03-02T10:33:00.000Z",
+  "updatedAt": "2026-03-02T10:34:00.000Z",
+  "joinedAt": "2026-03-02T10:35:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
   },
   "statusChange": {
-    "at": "2026-03-02T10:22:00.000Z",
+    "at": "2026-03-02T10:36:00.000Z",
     "by": {
       "provider": "main",
       "subject": "bob"
@@ -4624,15 +5158,15 @@ ETag: "3"
   "status": "removed",
   "responsibility": "member",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:23:00.000Z",
-  "updatedAt": "2026-03-02T10:24:00.000Z",
-  "joinedAt": "2026-03-02T10:25:00.000Z",
+  "createdAt": "2026-03-02T10:37:00.000Z",
+  "updatedAt": "2026-03-02T10:38:00.000Z",
+  "joinedAt": "2026-03-02T10:39:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
   },
   "statusChange": {
-    "at": "2026-03-02T10:26:00.000Z",
+    "at": "2026-03-02T10:40:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
@@ -4739,15 +5273,15 @@ ETag: "5"
   "status": "suspended",
   "responsibility": "manager",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:27:00.000Z",
-  "updatedAt": "2026-03-02T10:28:00.000Z",
-  "joinedAt": "2026-03-02T10:29:00.000Z",
+  "createdAt": "2026-03-02T10:41:00.000Z",
+  "updatedAt": "2026-03-02T10:42:00.000Z",
+  "joinedAt": "2026-03-02T10:43:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
   },
   "statusChange": {
-    "at": "2026-03-02T10:30:00.000Z",
+    "at": "2026-03-02T10:44:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
@@ -4848,15 +5382,15 @@ ETag: "6"
   "status": "active",
   "responsibility": "manager",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:31:00.000Z",
-  "updatedAt": "2026-03-02T10:32:00.000Z",
-  "joinedAt": "2026-03-02T10:33:00.000Z",
+  "createdAt": "2026-03-02T10:45:00.000Z",
+  "updatedAt": "2026-03-02T10:46:00.000Z",
+  "joinedAt": "2026-03-02T10:47:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
   },
   "statusChange": {
-    "at": "2026-03-02T10:34:00.000Z",
+    "at": "2026-03-02T10:48:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
@@ -4962,9 +5496,9 @@ ETag: "2"
   "status": "active",
   "responsibility": "manager",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:35:00.000Z",
-  "updatedAt": "2026-03-02T10:36:00.000Z",
-  "joinedAt": "2026-03-02T10:37:00.000Z",
+  "createdAt": "2026-03-02T10:49:00.000Z",
+  "updatedAt": "2026-03-02T10:50:00.000Z",
+  "joinedAt": "2026-03-02T10:51:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
@@ -5069,9 +5603,9 @@ ETag: "3"
   "roleIds": [
     "role_viewer"
   ],
-  "createdAt": "2026-03-02T10:38:00.000Z",
-  "updatedAt": "2026-03-02T10:39:00.000Z",
-  "joinedAt": "2026-03-02T10:40:00.000Z",
+  "createdAt": "2026-03-02T10:52:00.000Z",
+  "updatedAt": "2026-03-02T10:53:00.000Z",
+  "joinedAt": "2026-03-02T10:54:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
@@ -5172,9 +5706,9 @@ ETag: "4"
   "status": "active",
   "responsibility": "manager",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:41:00.000Z",
-  "updatedAt": "2026-03-02T10:42:00.000Z",
-  "joinedAt": "2026-03-02T10:43:00.000Z",
+  "createdAt": "2026-03-02T10:55:00.000Z",
+  "updatedAt": "2026-03-02T10:56:00.000Z",
+  "joinedAt": "2026-03-02T10:57:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
@@ -5288,9 +5822,9 @@ ETag: "1"
   "status": "active",
   "responsibility": "member",
   "roleIds": [],
-  "createdAt": "2026-03-02T10:44:00.000Z",
-  "updatedAt": "2026-03-02T10:45:00.000Z",
-  "joinedAt": "2026-03-02T10:46:00.000Z",
+  "createdAt": "2026-03-02T10:58:00.000Z",
+  "updatedAt": "2026-03-02T10:59:00.000Z",
+  "joinedAt": "2026-03-02T11:00:00.000Z",
   "invitedBy": {
     "provider": "main",
     "subject": "mgr"
@@ -5416,12 +5950,12 @@ HTTP/1.1 200 OK
         "kind": "access"
       },
       "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-      "createdAt": "2026-03-02T10:47:00.000Z",
+      "createdAt": "2026-03-02T11:01:00.000Z",
       "createdBy": {
         "provider": "main",
         "subject": "mgr"
       },
-      "updatedAt": "2026-03-02T10:48:00.000Z",
+      "updatedAt": "2026-03-02T11:02:00.000Z",
       "version": 1
     }
   ],
@@ -5539,12 +6073,12 @@ ETag: "1"
     "kind": "access"
   },
   "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-  "createdAt": "2026-03-02T10:49:00.000Z",
+  "createdAt": "2026-03-02T11:03:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "mgr"
   },
-  "updatedAt": "2026-03-02T10:50:00.000Z",
+  "updatedAt": "2026-03-02T11:04:00.000Z",
   "version": 1
 }
 ```
@@ -5644,7 +6178,7 @@ HTTP/1.1 200 OK
         "kind": "access"
       },
       "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-      "createdAt": "2026-03-02T10:51:00.000Z",
+      "createdAt": "2026-03-02T11:05:00.000Z",
       "createdBy": {
         "provider": "main",
         "subject": "mgr"
@@ -5807,12 +6341,12 @@ Location: /v1/organizations/org_acme/policies/00000000-0000-4000-8000-0000000000
     "kind": "access"
   },
   "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-  "createdAt": "2026-03-02T10:52:00.000Z",
+  "createdAt": "2026-03-02T11:06:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "mgr"
   },
-  "updatedAt": "2026-03-02T10:53:00.000Z",
+  "updatedAt": "2026-03-02T11:07:00.000Z",
   "version": 1
 }
 ```
@@ -5896,12 +6430,12 @@ Location: /v1/organizations/org_acme/policies/00000000-0000-4000-8000-0000000000
     "kind": "access"
   },
   "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2",
-  "createdAt": "2026-03-02T10:54:00.000Z",
+  "createdAt": "2026-03-02T11:08:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "mgr"
   },
-  "updatedAt": "2026-03-02T10:55:00.000Z",
+  "updatedAt": "2026-03-02T11:09:00.000Z",
   "version": 1
 }
 ```
@@ -6032,12 +6566,12 @@ ETag: "2"
     "kind": "access"
   },
   "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-  "createdAt": "2026-03-02T10:56:00.000Z",
+  "createdAt": "2026-03-02T11:10:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "mgr"
   },
-  "updatedAt": "2026-03-02T10:57:00.000Z",
+  "updatedAt": "2026-03-02T11:11:00.000Z",
   "version": 2
 }
 ```
@@ -6163,21 +6697,21 @@ ETag: "3"
     "kind": "access"
   },
   "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-  "createdAt": "2026-03-02T10:58:00.000Z",
+  "createdAt": "2026-03-02T11:12:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "mgr"
   },
-  "updatedAt": "2026-03-02T10:59:00.000Z",
+  "updatedAt": "2026-03-02T11:13:00.000Z",
   "statusChange": {
-    "at": "2026-03-02T11:00:00.000Z",
+    "at": "2026-03-02T11:14:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
     },
     "reason": "audit starts"
   },
-  "activatedAt": "2026-03-02T11:01:00.000Z",
+  "activatedAt": "2026-03-02T11:15:00.000Z",
   "version": 3
 }
 ```
@@ -6300,20 +6834,20 @@ ETag: "4"
     "kind": "access"
   },
   "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-  "createdAt": "2026-03-02T11:02:00.000Z",
+  "createdAt": "2026-03-02T11:16:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "mgr"
   },
-  "updatedAt": "2026-03-02T11:03:00.000Z",
+  "updatedAt": "2026-03-02T11:17:00.000Z",
   "statusChange": {
-    "at": "2026-03-02T11:04:00.000Z",
+    "at": "2026-03-02T11:18:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
     }
   },
-  "activatedAt": "2026-03-02T11:05:00.000Z",
+  "activatedAt": "2026-03-02T11:19:00.000Z",
   "version": 4
 }
 ```
@@ -6439,21 +6973,21 @@ ETag: "5"
     "kind": "access"
   },
   "definitionHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
-  "createdAt": "2026-03-02T11:06:00.000Z",
+  "createdAt": "2026-03-02T11:20:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "mgr"
   },
-  "updatedAt": "2026-03-02T11:07:00.000Z",
+  "updatedAt": "2026-03-02T11:21:00.000Z",
   "statusChange": {
-    "at": "2026-03-02T11:08:00.000Z",
+    "at": "2026-03-02T11:22:00.000Z",
     "by": {
       "provider": "main",
       "subject": "mgr"
     },
     "reason": "audit over"
   },
-  "activatedAt": "2026-03-02T11:09:00.000Z",
+  "activatedAt": "2026-03-02T11:23:00.000Z",
   "version": 5
 }
 ```
@@ -6668,7 +7202,7 @@ HTTP/1.1 400 Bad Request
   "title": "Bad Request",
   "status": 400,
   "code": "policy_definition_invalid",
-  "requestId": "req_xxxxxxxxxxxxxx1x"
+  "requestId": "req_xxxxxxxxxxxxxx12"
 }
 ```
 
@@ -6815,7 +7349,7 @@ HTTP/1.1 200 OK
       "reason": "policy_denied"
     }
   ],
-  "evaluatedAt": "2026-03-02T11:10:00.000Z"
+  "evaluatedAt": "2026-03-02T11:24:00.000Z"
 }
 ```
 
@@ -6947,8 +7481,8 @@ HTTP/1.1 201 Created
       "subject": "mgr"
     },
     "status": "pending",
-    "createdAt": "2026-03-02T11:11:00.000Z",
-    "expiresAt": "2026-03-02T11:12:00.000Z",
+    "createdAt": "2026-03-02T11:25:00.000Z",
+    "expiresAt": "2026-03-02T11:26:00.000Z",
     "delivery": {
       "status": "pending",
       "attempts": 0,
@@ -7006,8 +7540,8 @@ HTTP/1.1 201 Created
       "subject": "mgr"
     },
     "status": "pending",
-    "createdAt": "2026-03-02T11:13:00.000Z",
-    "expiresAt": "2026-03-02T11:14:00.000Z",
+    "createdAt": "2026-03-02T11:27:00.000Z",
+    "expiresAt": "2026-03-02T11:28:00.000Z",
     "delivery": {
       "status": "pending",
       "attempts": 0,
@@ -7132,8 +7666,8 @@ HTTP/1.1 200 OK
       "subject": "mgr"
     },
     "status": "pending",
-    "createdAt": "2026-03-02T11:15:00.000Z",
-    "expiresAt": "2026-03-02T11:16:00.000Z",
+    "createdAt": "2026-03-02T11:29:00.000Z",
+    "expiresAt": "2026-03-02T11:30:00.000Z",
     "delivery": {
       "status": "pending",
       "attempts": 0,
@@ -7244,9 +7778,9 @@ HTTP/1.1 200 OK
     "subject": "mgr"
   },
   "status": "revoked",
-  "createdAt": "2026-03-02T11:17:00.000Z",
-  "expiresAt": "2026-03-02T11:18:00.000Z",
-  "revokedAt": "2026-03-02T11:19:00.000Z",
+  "createdAt": "2026-03-02T11:31:00.000Z",
+  "expiresAt": "2026-03-02T11:32:00.000Z",
+  "revokedAt": "2026-03-02T11:33:00.000Z",
   "delivery": {
     "status": "pending",
     "attempts": 0,
@@ -7314,7 +7848,7 @@ HTTP/1.1 200 OK
     "Viewer"
   ],
   "teamNames": [],
-  "expiresAt": "2026-03-02T11:20:00.000Z"
+  "expiresAt": "2026-03-02T11:34:00.000Z"
 }
 ```
 
@@ -7424,9 +7958,9 @@ HTTP/1.1 200 OK
       "subject": "mgr"
     },
     "status": "accepted",
-    "createdAt": "2026-03-02T11:21:00.000Z",
-    "expiresAt": "2026-03-02T11:22:00.000Z",
-    "acceptedAt": "2026-03-02T11:23:00.000Z",
+    "createdAt": "2026-03-02T11:35:00.000Z",
+    "expiresAt": "2026-03-02T11:36:00.000Z",
+    "acceptedAt": "2026-03-02T11:37:00.000Z",
     "acceptedBy": {
       "provider": "main",
       "subject": "newbie-1"
@@ -7513,8 +8047,8 @@ HTTP/1.1 200 OK
       "group": "Billing",
       "sensitive": false,
       "implies": [],
-      "createdAt": "2026-03-02T11:24:00.000Z",
-      "updatedAt": "2026-03-02T11:25:00.000Z"
+      "createdAt": "2026-03-02T11:38:00.000Z",
+      "updatedAt": "2026-03-02T11:39:00.000Z"
     },
     {
       "key": "invoices:write",
@@ -7524,8 +8058,8 @@ HTTP/1.1 200 OK
       "implies": [
         "invoices:read"
       ],
-      "createdAt": "2026-03-02T11:26:00.000Z",
-      "updatedAt": "2026-03-02T11:27:00.000Z"
+      "createdAt": "2026-03-02T11:40:00.000Z",
+      "updatedAt": "2026-03-02T11:41:00.000Z"
     }
   ],
   "nextCursor": null
@@ -7588,15 +8122,15 @@ HTTP/1.1 200 OK
       "type": "invoice.created",
       "description": "An invoice was created",
       "group": "Billing",
-      "createdAt": "2026-03-02T11:28:00.000Z",
-      "updatedAt": "2026-03-02T11:29:00.000Z"
+      "createdAt": "2026-03-02T11:42:00.000Z",
+      "updatedAt": "2026-03-02T11:43:00.000Z"
     },
     {
       "type": "invoice.paid",
       "description": "An invoice was paid",
       "group": "Billing",
-      "createdAt": "2026-03-02T11:30:00.000Z",
-      "updatedAt": "2026-03-02T11:31:00.000Z"
+      "createdAt": "2026-03-02T11:44:00.000Z",
+      "updatedAt": "2026-03-02T11:45:00.000Z"
     }
   ],
   "nextCursor": null
@@ -7697,12 +8231,12 @@ HTTP/1.1 200 OK
         "invoices:write"
       ],
       "hint": "x9Kq",
-      "createdAt": "2026-03-02T11:32:00.000Z",
+      "createdAt": "2026-03-02T11:46:00.000Z",
       "createdBy": {
         "provider": "main",
         "subject": "owner"
       },
-      "updatedAt": "2026-03-02T11:33:00.000Z",
+      "updatedAt": "2026-03-02T11:47:00.000Z",
       "version": 1
     }
   ],
@@ -7816,12 +8350,12 @@ Location: /v1/organizations/org_acme/api-keys/EXAMPLEKEY000001
       "invoices:write"
     ],
     "hint": "x9Kq",
-    "createdAt": "2026-03-02T11:34:00.000Z",
+    "createdAt": "2026-03-02T11:48:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
     },
-    "updatedAt": "2026-03-02T11:35:00.000Z",
+    "updatedAt": "2026-03-02T11:49:00.000Z",
     "version": 1
   },
   "token": "acme_live_EXAMPLEKEY000001_EXAMPLE_SECRET_000001_NEVER_SHOWN_AGAIN_"
@@ -7862,7 +8396,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "actor_token_required",
-  "requestId": "req_xxxxxxxxxxxxxx11"
+  "requestId": "req_xxxxxxxxxxxxxx13"
 }
 ```
 
@@ -7900,7 +8434,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "forbidden",
-  "requestId": "req_xxxxxxxxxxxxxx12"
+  "requestId": "req_xxxxxxxxxxxxxx14"
 }
 ```
 
@@ -7938,7 +8472,7 @@ HTTP/1.1 404 Not Found
   "title": "Not Found",
   "status": 404,
   "code": "integration_scope_unknown",
-  "requestId": "req_xxxxxxxxxxxxxx13"
+  "requestId": "req_xxxxxxxxxxxxxx15"
 }
 ```
 
@@ -8031,12 +8565,12 @@ ETag: "1"
     "invoices:write"
   ],
   "hint": "x9Kq",
-  "createdAt": "2026-03-02T11:36:00.000Z",
+  "createdAt": "2026-03-02T11:50:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "updatedAt": "2026-03-02T11:37:00.000Z",
+  "updatedAt": "2026-03-02T11:51:00.000Z",
   "version": 1
 }
 ```
@@ -8147,12 +8681,12 @@ ETag: "2"
     "invoices:read"
   ],
   "hint": "x9Kq",
-  "createdAt": "2026-03-02T11:38:00.000Z",
+  "createdAt": "2026-03-02T11:52:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "updatedAt": "2026-03-02T11:39:00.000Z",
+  "updatedAt": "2026-03-02T11:53:00.000Z",
   "version": 2
 }
 ```
@@ -8276,12 +8810,12 @@ Location: /v1/organizations/org_acme/api-keys/EXAMPLEKEY000002
       "invoices:read"
     ],
     "hint": "x9Kq",
-    "createdAt": "2026-03-02T11:40:00.000Z",
+    "createdAt": "2026-03-02T11:54:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
     },
-    "updatedAt": "2026-03-02T11:41:00.000Z",
+    "updatedAt": "2026-03-02T11:55:00.000Z",
     "rotatedFromId": "EXAMPLEKEY000001",
     "version": 1
   },
@@ -8294,14 +8828,14 @@ Location: /v1/organizations/org_acme/api-keys/EXAMPLEKEY000002
       "invoices:read"
     ],
     "hint": "x9Kq",
-    "createdAt": "2026-03-02T11:42:00.000Z",
+    "createdAt": "2026-03-02T11:56:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
     },
-    "updatedAt": "2026-03-02T11:43:00.000Z",
-    "expiresAt": "2026-03-02T11:44:00.000Z",
-    "lastUsedAt": "2026-03-02T11:45:00.000Z",
+    "updatedAt": "2026-03-02T11:57:00.000Z",
+    "expiresAt": "2026-03-02T11:58:00.000Z",
+    "lastUsedAt": "2026-03-02T11:59:00.000Z",
     "version": 3
   }
 }
@@ -8396,19 +8930,19 @@ ETag: "4"
     "invoices:read"
   ],
   "hint": "x9Kq",
-  "createdAt": "2026-03-02T11:46:00.000Z",
+  "createdAt": "2026-03-02T12:00:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "updatedAt": "2026-03-02T11:47:00.000Z",
-  "expiresAt": "2026-03-02T11:48:00.000Z",
-  "revokedAt": "2026-03-02T11:49:00.000Z",
+  "updatedAt": "2026-03-02T12:01:00.000Z",
+  "expiresAt": "2026-03-02T12:02:00.000Z",
+  "revokedAt": "2026-03-02T12:03:00.000Z",
   "revokedBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "lastUsedAt": "2026-03-02T11:50:00.000Z",
+  "lastUsedAt": "2026-03-02T12:04:00.000Z",
   "version": 4
 }
 ```
@@ -8594,7 +9128,7 @@ HTTP/1.1 201 Created
   "id": "evt_inv_1001",
   "type": "invoice.paid",
   "organizationId": "org_acme",
-  "createdAt": "2026-03-02T11:51:00.000Z"
+  "createdAt": "2026-03-02T12:05:00.000Z"
 }
 ```
 
@@ -8624,7 +9158,7 @@ HTTP/1.1 409 Conflict
   "title": "Conflict",
   "status": 409,
   "code": "event_exists",
-  "requestId": "req_xxxxxxxxxxxxxx14"
+  "requestId": "req_xxxxxxxxxxxxxx16"
 }
 ```
 
@@ -8651,7 +9185,7 @@ HTTP/1.1 404 Not Found
   "title": "Not Found",
   "status": 404,
   "code": "integration_event_unknown",
-  "requestId": "req_xxxxxxxxxxxxxx15"
+  "requestId": "req_xxxxxxxxxxxxxx17"
 }
 ```
 
@@ -8751,8 +9285,8 @@ HTTP/1.1 200 OK
       ],
       "status": "enabled",
       "consecutiveFailures": 0,
-      "createdAt": "2026-03-02T11:52:00.000Z",
-      "updatedAt": "2026-03-02T11:53:00.000Z",
+      "createdAt": "2026-03-02T12:06:00.000Z",
+      "updatedAt": "2026-03-02T12:07:00.000Z",
       "createdBy": {
         "provider": "main",
         "subject": "owner"
@@ -8874,8 +9408,8 @@ Location: /v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01
     ],
     "status": "enabled",
     "consecutiveFailures": 0,
-    "createdAt": "2026-03-02T11:54:00.000Z",
-    "updatedAt": "2026-03-02T11:55:00.000Z",
+    "createdAt": "2026-03-02T12:08:00.000Z",
+    "updatedAt": "2026-03-02T12:09:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
@@ -8920,7 +9454,7 @@ HTTP/1.1 400 Bad Request
   "title": "Bad Request",
   "status": 400,
   "code": "webhook_url_invalid",
-  "requestId": "req_xxxxxxxxxxxxxx16"
+  "requestId": "req_xxxxxxxxxxxxxx18"
 }
 ```
 
@@ -8958,7 +9492,7 @@ HTTP/1.1 404 Not Found
   "title": "Not Found",
   "status": 404,
   "code": "integration_event_unknown",
-  "requestId": "req_xxxxxxxxxxxxxx17"
+  "requestId": "req_xxxxxxxxxxxxxx19"
 }
 ```
 
@@ -9053,8 +9587,8 @@ ETag: "1"
   ],
   "status": "enabled",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T11:56:00.000Z",
-  "updatedAt": "2026-03-02T11:57:00.000Z",
+  "createdAt": "2026-03-02T12:10:00.000Z",
+  "updatedAt": "2026-03-02T12:11:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -9169,8 +9703,8 @@ ETag: "2"
   ],
   "status": "enabled",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T11:58:00.000Z",
-  "updatedAt": "2026-03-02T11:59:00.000Z",
+  "createdAt": "2026-03-02T12:12:00.000Z",
+  "updatedAt": "2026-03-02T12:13:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -9270,10 +9804,10 @@ ETag: "3"
   ],
   "status": "disabled",
   "disabledReason": "disabled by the organization",
-  "disabledAt": "2026-03-02T12:00:00.000Z",
+  "disabledAt": "2026-03-02T12:14:00.000Z",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T12:01:00.000Z",
-  "updatedAt": "2026-03-02T12:02:00.000Z",
+  "createdAt": "2026-03-02T12:15:00.000Z",
+  "updatedAt": "2026-03-02T12:16:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -9373,8 +9907,8 @@ ETag: "4"
   ],
   "status": "enabled",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T12:03:00.000Z",
-  "updatedAt": "2026-03-02T12:04:00.000Z",
+  "createdAt": "2026-03-02T12:17:00.000Z",
+  "updatedAt": "2026-03-02T12:18:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -9486,8 +10020,8 @@ ETag: "5"
     ],
     "status": "enabled",
     "consecutiveFailures": 0,
-    "createdAt": "2026-03-02T12:05:00.000Z",
-    "updatedAt": "2026-03-02T12:06:00.000Z",
+    "createdAt": "2026-03-02T12:19:00.000Z",
+    "updatedAt": "2026-03-02T12:20:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
@@ -9649,8 +10183,8 @@ HTTP/1.1 201 Created
   "eventType": "webhook.test",
   "status": "pending",
   "attempts": 0,
-  "createdAt": "2026-03-02T12:07:00.000Z",
-  "availableAt": "2026-03-02T12:08:00.000Z"
+  "createdAt": "2026-03-02T12:21:00.000Z",
+  "availableAt": "2026-03-02T12:22:00.000Z"
 }
 ```
 
@@ -9750,8 +10284,8 @@ HTTP/1.1 200 OK
       "eventType": "webhook.test",
       "status": "pending",
       "attempts": 0,
-      "createdAt": "2026-03-02T12:09:00.000Z",
-      "availableAt": "2026-03-02T12:10:00.000Z"
+      "createdAt": "2026-03-02T12:23:00.000Z",
+      "availableAt": "2026-03-02T12:24:00.000Z"
     }
   ],
   "nextCursor": null
@@ -9844,7 +10378,7 @@ HTTP/1.1 400 Bad Request
   "title": "Bad Request",
   "status": 400,
   "code": "webhook_invalid",
-  "requestId": "req_xxxxxxxxxxxxxx18"
+  "requestId": "req_xxxxxxxxxxxxxx2x"
 }
 ```
 
@@ -9923,8 +10457,8 @@ HTTP/1.1 200 OK
         "platform.*"
       ],
       "isSystem": true,
-      "createdAt": "2026-03-02T12:11:00.000Z",
-      "updatedAt": "2026-03-02T12:12:00.000Z",
+      "createdAt": "2026-03-02T12:25:00.000Z",
+      "updatedAt": "2026-03-02T12:26:00.000Z",
       "version": 1
     }
   ],
@@ -10017,7 +10551,7 @@ HTTP/1.1 428 Precondition Required
   "title": "Precondition Required",
   "status": 428,
   "code": "platform_step_up_required",
-  "requestId": "req_xxxxxxxxxxxxxx19"
+  "requestId": "req_xxxxxxxxxxxxxx21"
 }
 ```
 
@@ -10062,8 +10596,8 @@ ETag: "1"
     "platform.support.grant"
   ],
   "isSystem": false,
-  "createdAt": "2026-03-02T12:13:00.000Z",
-  "updatedAt": "2026-03-02T12:14:00.000Z",
+  "createdAt": "2026-03-02T12:27:00.000Z",
+  "updatedAt": "2026-03-02T12:28:00.000Z",
   "version": 1
 }
 ```
@@ -10159,8 +10693,8 @@ ETag: "2"
     "platform.support.grant"
   ],
   "isSystem": false,
-  "createdAt": "2026-03-02T12:15:00.000Z",
-  "updatedAt": "2026-03-02T12:16:00.000Z",
+  "createdAt": "2026-03-02T12:29:00.000Z",
+  "updatedAt": "2026-03-02T12:30:00.000Z",
   "version": 2
 }
 ```
@@ -10308,8 +10842,8 @@ HTTP/1.1 200 OK
       "roleIds": [
         "00000000-0000-4000-8000-000000000017"
       ],
-      "createdAt": "2026-03-02T12:17:00.000Z",
-      "updatedAt": "2026-03-02T12:18:00.000Z",
+      "createdAt": "2026-03-02T12:31:00.000Z",
+      "updatedAt": "2026-03-02T12:32:00.000Z",
       "addedBy": {
         "provider": "staff",
         "subject": "root"
@@ -10415,8 +10949,8 @@ ETag: "1"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:19:00.000Z",
-  "updatedAt": "2026-03-02T12:20:00.000Z",
+  "createdAt": "2026-03-02T12:33:00.000Z",
+  "updatedAt": "2026-03-02T12:34:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
@@ -10517,14 +11051,14 @@ ETag: "2"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:21:00.000Z",
-  "updatedAt": "2026-03-02T12:22:00.000Z",
+  "createdAt": "2026-03-02T12:35:00.000Z",
+  "updatedAt": "2026-03-02T12:36:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:23:00.000Z",
+    "at": "2026-03-02T12:37:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -10560,7 +11094,7 @@ HTTP/1.1 403 Forbidden
   "title": "Forbidden",
   "status": 403,
   "code": "forbidden",
-  "requestId": "req_xxxxxxxxxxxxxx2x"
+  "requestId": "req_xxxxxxxxxxxxxx22"
 }
 ```
 
@@ -10649,14 +11183,14 @@ ETag: "3"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:24:00.000Z",
-  "updatedAt": "2026-03-02T12:25:00.000Z",
+  "createdAt": "2026-03-02T12:38:00.000Z",
+  "updatedAt": "2026-03-02T12:39:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:26:00.000Z",
+    "at": "2026-03-02T12:40:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -10816,14 +11350,14 @@ ETag: "5"
   "roleIds": [
     "00000000-0000-4000-8000-000000000018"
   ],
-  "createdAt": "2026-03-02T12:27:00.000Z",
-  "updatedAt": "2026-03-02T12:28:00.000Z",
+  "createdAt": "2026-03-02T12:41:00.000Z",
+  "updatedAt": "2026-03-02T12:42:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:29:00.000Z",
+    "at": "2026-03-02T12:43:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -10922,14 +11456,14 @@ ETag: "4"
   },
   "status": "active",
   "roleIds": [],
-  "createdAt": "2026-03-02T12:30:00.000Z",
-  "updatedAt": "2026-03-02T12:31:00.000Z",
+  "createdAt": "2026-03-02T12:44:00.000Z",
+  "updatedAt": "2026-03-02T12:45:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:32:00.000Z",
+    "at": "2026-03-02T12:46:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -11008,7 +11542,7 @@ HTTP/1.1 200 OK
       "slug": "acme",
       "name": "Acme",
       "status": "active",
-      "createdAt": "2026-03-02T12:33:00.000Z",
+      "createdAt": "2026-03-02T12:47:00.000Z",
       "version": 1
     }
   ],
@@ -11091,7 +11625,7 @@ HTTP/1.1 200 OK
   "slug": "acme",
   "name": "Acme",
   "status": "suspended",
-  "createdAt": "2026-03-02T12:34:00.000Z",
+  "createdAt": "2026-03-02T12:48:00.000Z",
   "version": 2
 }
 ```
@@ -11123,8 +11657,158 @@ HTTP/1.1 200 OK
   "slug": "acme",
   "name": "Acme",
   "status": "active",
-  "createdAt": "2026-03-02T12:35:00.000Z",
+  "createdAt": "2026-03-02T12:49:00.000Z",
   "version": 3
+}
+```
+
+### `POST /v1/platform/organizations/:organizationId/delete`  <a id="platformorganizations-delete"></a>
+
+**Delete an organization for good** · operation `platformOrganizations.delete`
+
+Archives the organization, removes it in short batches and leaves only a tombstone without name or slug; its id is never reused. `audit` is required: `retain` keeps the organization's audit entries, `erase` removes them while the hash chain keeps verifying. The call works for a part of the server's request time limit and then answers `state: "deleting"`: send the SAME request again to continue (it is idempotent). `If-Match` refuses a stale copy of the organization when the deletion starts. Needs `platform.organizations.delete`, a permission of its own that `platform.organizations.manage` does not include. Recorded in the platform audit log (`platform.organization_deletion_started`) and in the organization's own trail. A PLATFORM call: it speaks for the operator in the `Uniora-Actor-Token` header (a token from one of the server's platform providers, never an asserted user), needs the `platform:admin` scope on a client with every organization, and succeeds only if that operator holds the platform permission. A change also needs a recent sign-in with a second factor in that token (`428 platform_step_up_required` otherwise).
+
+- **Scope:** `platform:admin`
+- **Kind:** platform (speaks for a platform operator, with their own token)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **Client:** one that may reach every organization (`*`)
+- **`If-Match`:** send the version you last saw; a stale one is a `412` and nothing changes
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+| `confirmSlug` | string (1–200 chars) | yes | The organization's CURRENT slug, typed back. A different one refuses the request and deletes nothing. |
+| `reason` | string (1–500 chars) | yes | Why. Required; kept in the tombstone and in the audit log. |
+| `audit` | `retain` \| `erase` | yes | What happens to the organization's audit trail. No default: `retain` keeps its entries exactly as they were, `erase` removes them without breaking the hash chain. |
+
+A platform call speaks for the operator in `Uniora-Actor-Token`: their own token from the staff identity provider. It is never asserted and never the key alone. A change also needs a recent sign-in with a second factor in that token (`auth_time`, `amr`), or it is a `428 platform_step_up_required` with `WWW-Authenticate: Bearer error="insufficient_user_authentication"`; reads never do.
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `state` | `deleting` \| `deleted` | `deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains. |
+| `organizationId` | string (≤ 200 chars) |  |
+| `requestedBy` | object |  |
+| `requestedBy.provider` | string (≤ 200 chars) |  |
+| `requestedBy.subject` | string (≤ 500 chars) |  |
+| `reason` | string (≤ 500 chars) |  |
+| `audit` | `retain` \| `erase` | What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying. |
+| `requestedAt` | string (date-time), may be absent | When the deletion was requested. Present while `deleting`. |
+| `createdAt` | string (date-time), may be absent | When the organization was created. Present once `deleted`. |
+| `deletedAt` | string (date-time), may be absent | When it was deleted. Present once `deleted`. |
+| `removed` | object | How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted. |
+| `removed.members` | integer (0–…) | Memberships removed so far. |
+| `removed.invitations` | integer (0–…) | Invitations removed so far. |
+| `removed.teams` | integer (0–…) | Teams removed so far. |
+| `removed.supportGrants` | integer (0–…) | Support grants removed so far. |
+| `removed.outboxEvents` | integer (0–…) | Outbox events removed so far (only with `erase`). |
+| `removed.auditEntries` | integer (0–…) | Audit entries erased so far (only with `erase`). |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `organization_confirmation_mismatch`
+- `400` `organization_deletion_invalid`
+- `400` `platform_invalid`
+- `401` `actor_token_invalid`
+- `403` `actor_token_required`
+- `403` `forbidden`
+- `404` `organization_not_found`
+- `404` `platform_organization_not_found`
+- `409` `organization_deletion_conflict`
+- `412` `organization_version_conflict`
+- `428` `platform_step_up_required`
+- `501` `platform_not_configured`
+- `503` `actor_token_unavailable`
+
+**Example: A change without a second factor is refused**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/platform/organizations/org_EXAMPLE0007_____________/delete" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "confirmSlug": "globex-spare",
+    "reason": "Trial ended, never converted",
+    "audit": "retain"
+  }'
+```
+
+```ts
+await uniora.platformOrganizations.delete(
+  {
+    organizationId: "org_EXAMPLE0007_____________",
+    confirmSlug: "globex-spare",
+    reason: "Trial ended, never converted",
+    audit: "retain",
+  },
+  { operatorToken: operatorToken },
+);
+```
+
+```http
+HTTP/1.1 428 Precondition Required
+
+{
+  "type": "urn:uniora:error:platform_step_up_required",
+  "title": "Precondition Required",
+  "status": 428,
+  "code": "platform_step_up_required",
+  "requestId": "req_xxxxxxxxxxxxxx23"
+}
+```
+
+**Example: A platform operator deletes it, keeping its audit trail**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/platform/organizations/org_EXAMPLE0007_____________/delete" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "confirmSlug": "globex-spare",
+    "reason": "Trial ended, never converted",
+    "audit": "retain"
+  }'
+```
+
+```ts
+const result = await uniora.platformOrganizations.delete(
+  {
+    organizationId: "org_EXAMPLE0007_____________",
+    confirmSlug: "globex-spare",
+    reason: "Trial ended, never converted",
+    audit: "retain",
+  },
+  { operatorToken: operatorToken },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "state": "deleted",
+  "organizationId": "org_EXAMPLE0007_____________",
+  "requestedBy": {
+    "provider": "staff",
+    "subject": "root"
+  },
+  "reason": "Trial ended, never converted",
+  "audit": "retain",
+  "createdAt": "2026-03-02T12:50:00.000Z",
+  "deletedAt": "2026-03-02T12:51:00.000Z",
+  "removed": {
+    "members": 1,
+    "invitations": 0,
+    "teams": 0,
+    "supportGrants": 0,
+    "outboxEvents": 0,
+    "auditEntries": 0
+  }
 }
 ```
 
@@ -11199,7 +11883,7 @@ curl -X POST "https://uniora.example.com/v1/platform/support-grants" \
       "reports.read"
     ],
     "reason": "Ticket 4821: reports do not load",
-    "expiresAt": "2026-03-02T12:36:00.000Z"
+    "expiresAt": "2026-03-02T12:52:00.000Z"
   }'
 ```
 
@@ -11209,7 +11893,7 @@ const result = await uniora.platformSupport.grant(
     organizationId: "org_acme",
     permissions: ["reports.read"],
     reason: "Ticket 4821: reports do not load",
-    expiresAt: "2026-03-02T12:37:00.000Z",
+    expiresAt: "2026-03-02T12:53:00.000Z",
   },
   { operatorToken: operatorToken },
 );
@@ -11233,8 +11917,8 @@ HTTP/1.1 201 Created
   "permissions": [
     "reports.read"
   ],
-  "createdAt": "2026-03-02T12:38:00.000Z",
-  "expiresAt": "2026-03-02T12:39:00.000Z"
+  "createdAt": "2026-03-02T12:54:00.000Z",
+  "expiresAt": "2026-03-02T12:55:00.000Z"
 }
 ```
 
@@ -11322,9 +12006,9 @@ HTTP/1.1 200 OK
   "permissions": [
     "reports.read"
   ],
-  "createdAt": "2026-03-02T12:40:00.000Z",
-  "expiresAt": "2026-03-02T12:41:00.000Z",
-  "revokedAt": "2026-03-02T12:42:00.000Z",
+  "createdAt": "2026-03-02T12:56:00.000Z",
+  "expiresAt": "2026-03-02T12:57:00.000Z",
+  "revokedAt": "2026-03-02T12:58:00.000Z",
   "revokedBy": {
     "provider": "staff",
     "subject": "root"
@@ -11411,11 +12095,11 @@ HTTP/1.1 200 OK
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx21",
+          "requestId": "req_xxxxxxxxxxxxxx24",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:43:00.000Z"
+      "createdAt": "2026-03-02T12:59:00.000Z"
     },
     {
       "id": "00000000-0000-4000-8000-000000000023",
@@ -11435,11 +12119,11 @@ HTTP/1.1 200 OK
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx22",
+          "requestId": "req_xxxxxxxxxxxxxx25",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:44:00.000Z"
+      "createdAt": "2026-03-02T13:00:00.000Z"
     },
     {
       "id": "00000000-0000-4000-8000-000000000024",
@@ -11458,11 +12142,11 @@ HTTP/1.1 200 OK
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx23",
+          "requestId": "req_xxxxxxxxxxxxxx26",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:45:00.000Z"
+      "createdAt": "2026-03-02T13:01:00.000Z"
     },
     {
       "id": "00000000-0000-4000-8000-000000000025",
@@ -11481,11 +12165,11 @@ HTTP/1.1 200 OK
         "via": {
           "apiClientId": "apc_EXAMPLE00001",
           "keyId": "EXAMPLEKEYID0001",
-          "requestId": "req_xxxxxxxxxxxxxx24",
+          "requestId": "req_xxxxxxxxxxxxxx27",
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:46:00.000Z"
+      "createdAt": "2026-03-02T13:02:00.000Z"
     }
   ],
   "nextCursor": "EXAMPLE_OPAQUE_CURSOR"

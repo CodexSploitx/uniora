@@ -25,6 +25,24 @@ describe("platformCommandRoute / assertPlatformCan", () => {
     expect(await ok.json()).toMatchObject({ key: "support" });
   });
 
+  it("deletes an organization through the command and answers its refusals as 4xx", async () => {
+    const storage = createMemoryStorage();
+    await storage.organizations.create({ id: "org-1", name: "Acme", slug: "acme" });
+    const platform = createMemoryPlatformStorage({ auditLogs: storage.auditLogs });
+    await bootstrapPlatform({ platform, admin: root });
+    const service = createPlatformService({ platform, storage });
+    const run = (caller: { actor: typeof root } | null, params: Record<string, unknown>) => platformCommandRoute(service, { command: "deleteOrganization", caller, params });
+    const input = { organizationId: "org-1", confirmSlug: "acme", reason: "Customer left", audit: "erase" };
+    expect((await run(null, input)).status).toBe(401);
+    expect((await run({ actor: intruder }, input)).status).toBe(403);
+    const wrong = await run({ actor: root }, { ...input, confirmSlug: "nope" });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toMatchObject({ error: "organization_confirmation_mismatch" });
+    const done = await run({ actor: root }, input);
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ state: "deleted", deletion: { id: "org-1", audit: "erase" } });
+  });
+
   it("assertPlatformCan fails closed", async () => {
     const { platform } = await setup();
     const engine = createPlatformEngine(platform);

@@ -69,7 +69,7 @@ describe("uniora.prune_audit_logs — quién puede podar el audit log", () => {
   });
 
   async function seed(prefix: string, count: number): Promise<void> {
-    await pool.query("truncate uniora.audit_logs, uniora.audit_log_checkpoints");
+    await pool.query("truncate uniora.audit_logs, uniora.audit_log_checkpoints, uniora.audit_log_erasures");
     const storage = createPostgresStorage(pool);
     for (let n = 0; n < count; n++) {
       await storage.auditLogs.record({ id: `${prefix}-${n}`, actor, action: "role.created" });

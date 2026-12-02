@@ -20,7 +20,7 @@ import {
 } from "@uniora/core";
 import type { Queryable } from "../queryable.js";
 import { loadDefinitions } from "./feature.js";
-import { isUniqueViolation, violatedConstraint } from "../pg-errors.js";
+import { isUniqueViolation, raisedMessage, violatedConstraint } from "../pg-errors.js";
 import { toLikePattern } from "../pg-like.js";
 import { searchCandidates } from "../pg-search.js";
 
@@ -100,6 +100,9 @@ export function createOrganizationRepository(db: Queryable): OrganizationReposit
         );
         return toOrganization(result.rows[0]!);
       } catch (error) {
+        if (raisedMessage(error)?.startsWith("organization_id_retired") === true) {
+          throw new OrganizationError(`The id "${input.id}" belonged to a deleted organization and is never reused.`, "organization_id_retired");
+        }
         if (isUniqueViolation(error)) {
           if (violatedConstraint(error) === "organizations_pkey") {
             throw new OrganizationError(`An organization with id "${input.id}" already exists.`);
@@ -171,7 +174,13 @@ export function createOrganizationRepository(db: Queryable): OrganizationReposit
          where id = $1 and status <> $2
          returning ${COLUMNS}`,
         [id, status, input.actor.provider, input.actor.subject, reason ?? null],
-      );
+      )
+        .catch((error: unknown) => {
+          if (raisedMessage(error)?.startsWith("organization_deleting") === true) {
+            throw new OrganizationError("This organization is being deleted and cannot change status.", "organization_deleting");
+          }
+          throw error;
+        });
       if (changed.rows[0]) return toOrganization(changed.rows[0]);
       const current = await db.query<OrganizationRow>(`select ${COLUMNS} from uniora.organizations where id = $1`, [id]);
       return current.rows[0] ? toOrganization(current.rows[0]) : null;

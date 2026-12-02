@@ -8,6 +8,7 @@ import {
   createPlatformEngine,
   createPlatformService,
   PlatformError,
+  OrganizationError,
   isValidPlatformPermission,
   platformErrorToHttp,
   platformPermissionsCover,
@@ -227,6 +228,63 @@ describe("platform operations on organizations", () => {
     expect(updated.status).toBe("suspended");
     const trail = await storage.auditLogs.search({ organizationId: "org", action: "organization.status_changed" });
     expect(trail).toHaveLength(1);
+  });
+
+  it("deletes an organization only with its own permission, the slug typed back and a second factor, and leaves a platform entry", async () => {
+    let fresh = true;
+    const { storage, platform, service } = await setup({ stepUp: () => fresh });
+    await storage.organizations.create({ id: "org", name: "Acme", slug: "acme" });
+    await storage.organizations.create({ id: "other", name: "Other", slug: "other" });
+    const manager = await service.createRole({ actor: root, key: "manager", name: "Manager", permissions: [PLATFORM_PERMISSIONS.organizationsManage, PLATFORM_PERMISSIONS.organizationsRead] });
+    await service.addMember({ actor: root, identity: alice, roleIds: [manager.id] });
+    const input = { organizationId: "org", confirmSlug: "acme", reason: "Customer left", audit: "retain" as const };
+
+    // "manage" (suspend, archive) never covers deleting.
+    await expect(service.deleteOrganization({ actor: alice, ...input })).rejects.toMatchObject({ code: "platform_forbidden" });
+    expect(await storage.organizations.findById("org")).not.toBeNull();
+
+    fresh = false;
+    await expect(service.deleteOrganization({ actor: root, ...input })).rejects.toMatchObject({ code: "platform_step_up_required" });
+    fresh = true;
+
+    // A wrong confirmation changes nothing and leaves no entry of a deletion that never started.
+    await expect(service.deleteOrganization({ actor: root, ...input, confirmSlug: "other" })).rejects.toMatchObject({ code: "organization_confirmation_mismatch" });
+    await expect(service.deleteOrganization({ actor: root, ...input, audit: "nope" as never })).rejects.toMatchObject({ code: "organization_deletion_invalid" });
+    expect(await platform.auditLogs.search({ action: "platform.organization_deletion_started" })).toHaveLength(0);
+    expect((await storage.organizations.findById("org"))?.status).toBe("active");
+
+    const result = await service.deleteOrganization({ actor: root, ...input });
+    expect(result).toMatchObject({ state: "deleted", deletion: { id: "org", deletedBy: root, audit: "retain", reason: "Customer left" } });
+    expect(await storage.organizations.findById("org")).toBeNull();
+    expect(await storage.organizations.findById("other")).not.toBeNull();
+    const trail = await platform.auditLogs.search({ action: "platform.organization_deletion_started" });
+    expect(trail).toHaveLength(1);
+    expect(trail[0]).toMatchObject({ actor: root, target: { type: "organization", id: "org" }, metadata: { audit: "retain", reason: "Customer left" } });
+
+    // Repeating a finished deletion answers the same tombstone and adds no second entry.
+    expect(await service.deleteOrganization({ actor: root, ...input })).toMatchObject({ state: "deleted", deletion: { id: "org" } });
+    expect(await platform.auditLogs.search({ action: "platform.organization_deletion_started" })).toHaveLength(1);
+  });
+
+  it("maps the refusals of a deletion to responses instead of leaving them to be 500s", async () => {
+    const { storage, service } = await setup();
+    await storage.organizations.create({ id: "org", name: "Acme", slug: "acme" });
+    const refusal = await service.deleteOrganization({ actor: root, organizationId: "org", confirmSlug: "nope", reason: "x", audit: "retain" }).catch((error: unknown) => error);
+    expect(platformErrorToHttp(refusal)).toMatchObject({ status: 400, body: { error: "organization_confirmation_mismatch" } });
+    const missing = await service.deleteOrganization({ actor: root, organizationId: "ghost", confirmSlug: "x", reason: "x", audit: "retain" }).catch((error: unknown) => error);
+    expect(platformErrorToHttp(missing)).toMatchObject({ status: 404, body: { error: "organization_not_found" } });
+    expect(platformErrorToHttp(new OrganizationError("boom", "organization_invalid"))).toBeNull();
+  });
+
+  it("runs as a platform command with checked input", async () => {
+    const { storage, service } = await setup();
+    await storage.organizations.create({ id: "org", name: "Acme", slug: "acme" });
+    await expect(runPlatformCommand(service, "deleteOrganization", { actor: root }, { organizationId: "org", confirmSlug: "acme", reason: "x", audit: "maybe" })).rejects.toMatchObject({ code: "platform_invalid" });
+    await expect(runPlatformCommand(service, "deleteOrganization", { actor: root }, { organizationId: "org", confirmSlug: "acme", reason: "x", audit: "erase", actor: "evil" })).rejects.toMatchObject({ code: "platform_invalid" });
+    const result = (await runPlatformCommand(service, "deleteOrganization", { actor: root }, { organizationId: "org", confirmSlug: "acme", reason: "Customer left", audit: "erase" })) as { state: string; deletion: { audit: string; deletedAt: string } };
+    expect(result.state).toBe("deleted");
+    expect(result.deletion.audit).toBe("erase");
+    expect(typeof result.deletion.deletedAt).toBe("string");
   });
 
   it("opens a support grant only for the actor and ends it on request", async () => {

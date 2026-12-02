@@ -2327,6 +2327,298 @@
         }
       }
     },
+    "/v1/organization-deletions": {
+      "get": {
+        "operationId": "organizations.deletions",
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "List deleted organizations or deletions in progress",
+        "description": "`state=deleted` (the default) lists tombstones, newest first; `state=deleting` lists the deletions in progress, oldest request first, for a janitor that continues what a crash left half way (repeat the `organizations.delete` call of each). Keyset paged. Needs a client that may reach every organization.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "organizations:read",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Items per page. At most the server's maximum (100 unless configured).",
+              "examples": [
+                25
+              ]
+            },
+            "description": "Items per page. At most the server's maximum (100 unless configured)."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 600,
+              "minLength": 1,
+              "description": "The `nextCursor` of the previous page."
+            },
+            "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "deleting",
+                "deleted"
+              ],
+              "description": "Default `deleted`."
+            },
+            "description": "Default `deleted`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "deleting",
+                              "deleted"
+                            ],
+                            "description": "`deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains."
+                          },
+                          "organizationId": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "requestedBy": {
+                            "$ref": "#/components/schemas/Identity"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "audit": {
+                            "type": "string",
+                            "enum": [
+                              "retain",
+                              "erase"
+                            ],
+                            "description": "What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying."
+                          },
+                          "requestedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "When the deletion was requested. Present while `deleting`."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "When the organization was created. Present once `deleted`."
+                          },
+                          "deletedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "When it was deleted. Present once `deleted`."
+                          },
+                          "removed": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "members": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Memberships removed so far."
+                              },
+                              "invitations": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Invitations removed so far."
+                              },
+                              "teams": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Teams removed so far."
+                              },
+                              "supportGrants": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Support grants removed so far."
+                              },
+                              "outboxEvents": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Outbox events removed so far (only with `erase`)."
+                              },
+                              "auditEntries": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Audit entries erased so far (only with `erase`)."
+                              }
+                            },
+                            "required": [
+                              "members",
+                              "invitations",
+                              "teams",
+                              "supportGrants",
+                              "outboxEvents",
+                              "auditEntries"
+                            ],
+                            "description": "How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted."
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "organizationId",
+                          "requestedBy",
+                          "reason",
+                          "audit",
+                          "removed"
+                        ],
+                        "description": "A deletion in progress, or the tombstone of a finished one. It never carries the organization's name or slug."
+                      },
+                      "maxItems": 1000
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 600,
+                      "description": "Pass it back as `cursor` for the next page; `null` on the last one."
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_cursor`, `invalid_request`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/organizations": {
       "get": {
         "operationId": "organizations.list",
@@ -5103,6 +5395,601 @@
           },
           "404": {
             "description": "Not Found. `code` is one of: `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/delete": {
+      "post": {
+        "operationId": "organizations.delete",
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Delete an organization for good",
+        "description": "Archives the organization (everybody is locked out, and it can never be reactivated), removes it in short batches and leaves only a tombstone without name or slug; its id is never reused. `audit` is required: `retain` keeps the organization's audit entries, `erase` removes them while the hash chain keeps verifying. The call works for a part of the server's request time limit and then answers `state: \"deleting\"`: send the SAME request again to continue (it is idempotent, and answers `state: \"deleted\"` with the tombstone once finished). `If-Match` refuses a stale copy of the organization when the deletion starts. Deleting needs a client that may reach every organization. Nothing in this call authorizes the person behind it: it is for your own trusted backend or job, which decides who may delete.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "organizations:delete",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "confirmSlug": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "description": "The organization's CURRENT slug, typed back. A different one refuses the request and deletes nothing.",
+                    "examples": [
+                      "acme-motors"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "description": "Why. Required; kept in the tombstone and in the audit log.",
+                    "examples": [
+                      "Customer asked for erasure, ticket 4821"
+                    ]
+                  },
+                  "audit": {
+                    "type": "string",
+                    "enum": [
+                      "retain",
+                      "erase"
+                    ],
+                    "description": "What happens to the organization's audit trail. No default: `retain` keeps its entries exactly as they were, `erase` removes them without breaking the hash chain."
+                  }
+                },
+                "required": [
+                  "confirmSlug",
+                  "reason",
+                  "audit"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "deleting",
+                        "deleted"
+                      ],
+                      "description": "`deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains."
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "requestedBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "audit": {
+                      "type": "string",
+                      "enum": [
+                        "retain",
+                        "erase"
+                      ],
+                      "description": "What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying."
+                    },
+                    "requestedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the deletion was requested. Present while `deleting`."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the organization was created. Present once `deleted`."
+                    },
+                    "deletedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When it was deleted. Present once `deleted`."
+                    },
+                    "removed": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "members": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Memberships removed so far."
+                        },
+                        "invitations": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Invitations removed so far."
+                        },
+                        "teams": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Teams removed so far."
+                        },
+                        "supportGrants": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Support grants removed so far."
+                        },
+                        "outboxEvents": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Outbox events removed so far (only with `erase`)."
+                        },
+                        "auditEntries": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Audit entries erased so far (only with `erase`)."
+                        }
+                      },
+                      "required": [
+                        "members",
+                        "invitations",
+                        "teams",
+                        "supportGrants",
+                        "outboxEvents",
+                        "auditEntries"
+                      ],
+                      "description": "How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted."
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "organizationId",
+                    "requestedBy",
+                    "reason",
+                    "audit",
+                    "removed"
+                  ],
+                  "description": "A deletion in progress, or the tombstone of a finished one. It never carries the organization's name or slug."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_json`, `invalid_request`, `organization_confirmation_mismatch`, `organization_deletion_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. `code` is one of: `organization_deletion_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/deletion": {
+      "get": {
+        "operationId": "organizations.deletion",
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Read the deletion of an organization",
+        "description": "The deletion in progress (`state: \"deleting\"`) or the tombstone of a finished one (`state: \"deleted\"`); `organization_deletion_not_found` when this organization was never deleted. Needs a client that may reach every organization, because a deleted organization is on nobody's allowlist.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "organizations:read",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "deleting",
+                        "deleted"
+                      ],
+                      "description": "`deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains."
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "requestedBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "audit": {
+                      "type": "string",
+                      "enum": [
+                        "retain",
+                        "erase"
+                      ],
+                      "description": "What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying."
+                    },
+                    "requestedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the deletion was requested. Present while `deleting`."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the organization was created. Present once `deleted`."
+                    },
+                    "deletedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When it was deleted. Present once `deleted`."
+                    },
+                    "removed": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "members": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Memberships removed so far."
+                        },
+                        "invitations": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Invitations removed so far."
+                        },
+                        "teams": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Teams removed so far."
+                        },
+                        "supportGrants": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Support grants removed so far."
+                        },
+                        "outboxEvents": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Outbox events removed so far (only with `erase`)."
+                        },
+                        "auditEntries": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Audit entries erased so far (only with `erase`)."
+                        }
+                      },
+                      "required": [
+                        "members",
+                        "invitations",
+                        "teams",
+                        "supportGrants",
+                        "outboxEvents",
+                        "auditEntries"
+                      ],
+                      "description": "How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted."
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "organizationId",
+                    "requestedBy",
+                    "reason",
+                    "audit",
+                    "removed"
+                  ],
+                  "description": "A deletion in progress, or the tombstone of a finished one. It never carries the organization's name or slug."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_request`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `organization_deletion_not_found`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23059,6 +23946,370 @@
         }
       }
     },
+    "/v1/platform/organizations/{organizationId}/delete": {
+      "post": {
+        "operationId": "platformOrganizations.delete",
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Delete an organization for good",
+        "description": "Archives the organization, removes it in short batches and leaves only a tombstone without name or slug; its id is never reused. `audit` is required: `retain` keeps the organization's audit entries, `erase` removes them while the hash chain keeps verifying. The call works for a part of the server's request time limit and then answers `state: \"deleting\"`: send the SAME request again to continue (it is idempotent). `If-Match` refuses a stale copy of the organization when the deletion starts. Needs `platform.organizations.delete`, a permission of its own that `platform.organizations.manage` does not include. Recorded in the platform audit log (`platform.organization_deletion_started`) and in the organization's own trail. A PLATFORM call: it speaks for the operator in the `Uniora-Actor-Token` header (a token from one of the server's platform providers, never an asserted user), needs the `platform:admin` scope on a client with every organization, and succeeds only if that operator holds the platform permission. A change also needs a recent sign-in with a second factor in that token (`428 platform_step_up_required` otherwise).",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "platform:admin",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": true,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The organization.",
+              "examples": [
+                "org_acme"
+              ]
+            },
+            "description": "The organization."
+          },
+          {
+            "$ref": "#/components/parameters/ActorToken"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "confirmSlug": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "description": "The organization's CURRENT slug, typed back. A different one refuses the request and deletes nothing.",
+                    "examples": [
+                      "acme-motors"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "description": "Why. Required; kept in the tombstone and in the audit log.",
+                    "examples": [
+                      "Customer asked for erasure, ticket 4821"
+                    ]
+                  },
+                  "audit": {
+                    "type": "string",
+                    "enum": [
+                      "retain",
+                      "erase"
+                    ],
+                    "description": "What happens to the organization's audit trail. No default: `retain` keeps its entries exactly as they were, `erase` removes them without breaking the hash chain."
+                  }
+                },
+                "required": [
+                  "confirmSlug",
+                  "reason",
+                  "audit"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "deleting",
+                        "deleted"
+                      ],
+                      "description": "`deleting`: archived for good and being emptied, call again with the same request to continue. `deleted`: it is gone and only this record remains."
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "requestedBy": {
+                      "$ref": "#/components/schemas/Identity"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "audit": {
+                      "type": "string",
+                      "enum": [
+                        "retain",
+                        "erase"
+                      ],
+                      "description": "What happens to the organization's audit trail: `retain` keeps it, `erase` removes it while the chain keeps verifying."
+                    },
+                    "requestedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the deletion was requested. Present while `deleting`."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the organization was created. Present once `deleted`."
+                    },
+                    "deletedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When it was deleted. Present once `deleted`."
+                    },
+                    "removed": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "members": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Memberships removed so far."
+                        },
+                        "invitations": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Invitations removed so far."
+                        },
+                        "teams": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Teams removed so far."
+                        },
+                        "supportGrants": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Support grants removed so far."
+                        },
+                        "outboxEvents": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Outbox events removed so far (only with `erase`)."
+                        },
+                        "auditEntries": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Audit entries erased so far (only with `erase`)."
+                        }
+                      },
+                      "required": [
+                        "members",
+                        "invitations",
+                        "teams",
+                        "supportGrants",
+                        "outboxEvents",
+                        "auditEntries"
+                      ],
+                      "description": "How many rows each batched area lost. Everything small (roles, policies, features, ...) goes with the organization row and is not counted."
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "organizationId",
+                    "requestedBy",
+                    "reason",
+                    "audit",
+                    "removed"
+                  ],
+                  "description": "A deletion in progress, or the tombstone of a finished one. It never carries the organization's name or slug."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_json`, `invalid_request`, `organization_confirmation_mismatch`, `organization_deletion_invalid`, `platform_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `actor_token_invalid`, `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `actor_token_required`, `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `organization_not_found`, `platform_organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. `code` is one of: `organization_deletion_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `organization_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required. `code` is one of: `platform_step_up_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `platform_not_configured`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `actor_token_unavailable`, `overloaded`, `read_only`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/platform/organizations/{organizationId}/status": {
       "put": {
         "operationId": "platformOrganizations.setStatus",
@@ -26289,6 +27540,10 @@
     "organizations:create": {
       "description": "Create an organization together with its first Owner.",
       "sensitive": false
+    },
+    "organizations:delete": {
+      "description": "Delete an organization for good (its data goes; a tombstone stays). Irreversible: give it only to a trusted backend or job, with every organization.",
+      "sensitive": true
     },
     "profiles:write": {
       "description": "Store the name, e-mail and avatar URL of the people of your application. A person's profile is the same in every organization, so it needs a client with every organization.",

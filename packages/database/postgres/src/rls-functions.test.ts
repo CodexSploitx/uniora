@@ -583,6 +583,11 @@ describe("uniora.* functions for row-level security", () => {
         await pool.query("drop table if exists public.rls_team_uuid");
       }
     } finally {
+      await pool.query(
+        `insert into uniora.organization_deletions (organization_id, requested_by_provider, requested_by_subject, reason, audit_mode, removed)
+         values ($1, 'p', 's', 'test cleanup', 'retain', '{}'::jsonb) on conflict do nothing`,
+        [org],
+      );
       await pool.query("delete from uniora.organizations where id = $1", [org]);
     }
   }, 30_000);

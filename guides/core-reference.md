@@ -100,6 +100,10 @@ creates the organization, its Owner role and the owner's membership in one trans
 | `count({ query?, status?, feature? })` | Same filters, no rows loaded. |
 | `list()` | Every organization. Internal use. |
 
+Deleting one for good is `deleteOrganization(storage, { organizationId, confirmSlug, actor, reason, audit }, { batchSize?, budgetMs?, onProgress? })`
+(and `resumeOrganizationDeletion` for a janitor job), with `storage.organizationDeletions` (`findInProgress`, `findDeleted`, `searchInProgress`, `searchDeleted`; `begin`,
+`purge` and `complete` are the low-level steps). It needs no repository of yours and performs no authorization: see [Deleting an organization](organization-deletion.md).
+
 Helpers: `slugify`, `assertValidSlug`, `resolveOrganizationSlug`, `sanitizeOrganizationName`, `ORGANIZATION_STATUSES`.
 Name: up to 255 characters. Slug: lowercase alphanumerics separated by single hyphens.
 

@@ -40,7 +40,8 @@ actor, the target and the audit metadata (no secrets; an oversized change keeps 
 are emitted by their services (`createTeamService`, `createPolicyService`) and the access service (`createAccessAdminService`) with their
 `outbox: true` option, and invitations by `createInvitationService` with `outbox: true` (the event names the invitation and a fingerprint
 of the address, never the address, the token or the link). Identity links write their own audit entries and are not emitted; enqueue
-your own event around them if you need one.
+your own event around them if you need one. [`deleteOrganization`](organization-deletion.md) always enqueues one `organization.deleted` event (actor, target and the
+reason and audit choice), with or without the `outbox` option, in the same transaction that removes the organization; it is the one event of an organization that survives `audit: "erase"`.
 
 ## Webhooks, ready made
 

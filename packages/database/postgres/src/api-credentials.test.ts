@@ -17,7 +17,7 @@ const harness: ApiHarness = {
   },
   async reset() {
     await pool.query("truncate table uniora_api.keys, uniora_api.clients, uniora_api.rate_limits cascade");
-    await pool.query("truncate table uniora.audit_logs, uniora.audit_log_checkpoints cascade");
+    await pool.query("truncate table uniora.audit_logs, uniora.audit_log_checkpoints, uniora.audit_log_erasures cascade");
   },
   storage: () => createPostgresApiCredentialStorage(pool),
   probe: {

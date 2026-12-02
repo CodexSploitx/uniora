@@ -73,6 +73,7 @@ There is no UNIORA cloud. In both modes you run it and you own the data.
 - **API keys and webhooks for your customers' organizations.** The Owner of each organization creates keys with scopes of *your* product, rotates and revokes them, and registers webhook endpoints for your events; embedded or over HTTP ([guide](guides/integrations.md)).
 - **Delegated administration.** Let team leads invite and assign roles without privilege escalation ([guide](guides/access-admin.md)).
 - **Audit log.** Append-only and hash-chained, with an integrity check ([guide](guides/audit-log.md)).
+- **Deleting an organization.** For good, in batches that hold no long lock, resumable, leaving a tombstone without name or slug and an explicit choice for the audit trail (`retain`, or `erase` with a chain that still verifies) ([guide](guides/organization-deletion.md), [over the API](guides/server.md#deleting-an-organization-for-good)).
 - **Webhooks and outbox.** Events written in the same transaction as the change, then delivered signed, with retries ([outbox](guides/outbox.md)).
 - **Platform administrators and support grants.** Staff power kept outside any organization, and temporary, audited access to a customer's data ([platform](guides/platform.md), [support grants](guides/support-grants.md)).
 - **PostgreSQL row-level security.** SQL functions that give your own tables the same answers as the engine: membership, permissions, features and teams ([guide](guides/rls.md)).

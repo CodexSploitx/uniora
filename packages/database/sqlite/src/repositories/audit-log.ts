@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { applyAnchor, assertAuditInput, assertPruneCutoff, computeAuditEntryHash } from "@uniora/core";
 import type { ChainedAuditFields } from "@uniora/core";
 import type { SqliteExecutor } from "../executor.js";
+import { AUDIT_NO_DELETE_TRIGGER_V2 } from "../migrations/0036_organization_deletion.js";
 
 interface AuditLogRow {
   id: string;
@@ -182,12 +183,7 @@ export function createAuditLogRepository(db: SqliteExecutor): AuditLogRepository
         // The only DELETE the log ever allows. Triggers are transactional in SQLite: a failure below puts it back.
         await db.query("drop trigger if exists uniora_audit_logs_no_delete");
         const deleted = await db.query("delete from uniora_audit_logs where rowid < ?1", [limit]);
-        await db.query(
-          `create trigger if not exists uniora_audit_logs_no_delete before delete on uniora_audit_logs
-           begin
-             select raise(abort, 'uniora_audit_logs is append-only: DELETE is not allowed');
-           end`,
-        );
+        await db.query(AUDIT_NO_DELETE_TRIGGER_V2);
         const removed = deleted.rowCount;
         await db.query(
           `insert into uniora_audit_log_checkpoints (through_seq, through_hash, removed, cutoff, created_at)
@@ -207,7 +203,12 @@ export function createAuditLogRepository(db: SqliteExecutor): AuditLogRepository
     async verifyIntegrity(options?: AuditIntegrityOptions): Promise<AuditIntegrityReport> {
       const report = await verifyChain();
       return applyAnchor(report, options?.anchor, async (position) => {
-        const found = await db.query<{ hash: string | null }>("select hash from uniora_audit_logs where rowid = ?1", [position]);
+        // An entry erased with its organization still has its hash, in the erasure record.
+        const found = await db.query<{ hash: string | null }>(
+          `select hash from uniora_audit_logs where rowid = ?1
+           union all select hash from uniora_audit_log_erasures where seq = ?1 limit 1`,
+          [position],
+        );
         return found.rows[0]?.hash ?? null;
       });
     },
@@ -216,55 +217,81 @@ export function createAuditLogRepository(db: SqliteExecutor): AuditLogRepository
 
   async function verifyChain(): Promise<AuditIntegrityReport> {
       interface ChainRow {
-        rowid: number;
-        id: string;
+        position: number;
+        erased: number;
+        id: string | null;
         organization_id: string | null;
-        actor_provider: string;
-        actor_subject: string;
-        action: string;
+        actor_provider: string | null;
+        actor_subject: string | null;
+        action: string | null;
         target_type: string | null;
         target_id: string | null;
         metadata: string | null;
-        created_at: string;
+        created_at: string | null;
         prev_hash: string | null;
         hash: string;
       }
       const pruned = await prunedSummary();
       let prev: string | null = pruned.pruned?.through.hash ?? null;
+      const floor = pruned.pruned?.through.position ?? 0;
       let checked = 0;
-      let position = pruned.pruned?.through.position ?? 0;
+      let head: { position: number; hash: string } | undefined;
       let cursor = 0;
       for (;;) {
+        // Live entries and erased ones (an erased entry only has its position and hash), in position order.
         const page = await db.query<ChainRow>(
-          `select rowid, id, organization_id, actor_provider, actor_subject, action, target_type, target_id,
+          `select rowid as position, 0 as erased, id, organization_id, actor_provider, actor_subject, action, target_type, target_id,
                   metadata, created_at, prev_hash, hash
-           from uniora_audit_logs where hash is not null and rowid > ?1 order by rowid limit 500`,
-          [cursor],
+             from uniora_audit_logs where hash is not null and rowid > ?1
+           union all
+           select seq as position, 1 as erased, null, null, null, null, null, null, null, null, null, null, hash
+             from uniora_audit_log_erasures where seq > ?1 and seq > ?2
+           order by position limit 500`,
+          [cursor, floor],
         );
         if (page.rows.length === 0) break;
         for (const row of page.rows) {
-          if (row.prev_hash !== prev) return { ok: false, checked, broken: { id: row.id, reason: "chain_broken" }, ...pruned };
+          cursor = row.position;
+          if (row.erased === 1) {
+            // Only its hash survives: the entry after it must point at it, and that is checked there.
+            prev = row.hash;
+            head = { position: row.position, hash: row.hash };
+            continue;
+          }
+          if (row.prev_hash !== prev) return { ok: false, checked, broken: { id: row.id!, reason: "chain_broken" }, ...pruned };
           const fields: ChainedAuditFields = {
-            id: row.id,
+            id: row.id!,
             organizationId: row.organization_id,
-            actorProvider: row.actor_provider,
-            actorSubject: row.actor_subject,
-            action: row.action,
+            actorProvider: row.actor_provider!,
+            actorSubject: row.actor_subject!,
+            action: row.action!,
             targetType: row.target_type,
             targetId: row.target_id,
             metadataJson: row.metadata,
-            createdAt: row.created_at,
+            createdAt: row.created_at!,
           };
           if (row.hash !== (await computeAuditEntryHash(prev, fields))) {
-            return { ok: false, checked, broken: { id: row.id, reason: "content_mismatch" }, ...pruned };
+            return { ok: false, checked, broken: { id: row.id!, reason: "content_mismatch" }, ...pruned };
           }
           prev = row.hash;
+          head = { position: row.position, hash: row.hash };
           checked += 1;
-          position = row.rowid;
-          cursor = row.rowid;
         }
       }
-      return { ok: true, checked, head: prev === null ? undefined : { position, hash: prev }, ...pruned };
+      const erased = await erasedSummary();
+      return { ok: erased === undefined || erased.unaccounted === 0, checked, ...(head ? { head } : {}), ...(erased ? { erased } : {}), ...pruned };
+  }
+
+  /** How many entries were erased, and how many of them no deletion record (a tombstone or a deletion in progress) vouches for. */
+  async function erasedSummary(): Promise<AuditIntegrityReport["erased"]> {
+    const result = await db.query<{ entries: number; accounted: number | null }>(
+      `select (select count(*) from uniora_audit_log_erasures) as entries,
+              (select coalesce(sum(json_extract(removed, '$.auditEntries')), 0) from uniora_deleted_organizations where audit_mode = 'erase')
+            + (select coalesce(sum(json_extract(removed, '$.auditEntries')), 0) from uniora_organization_deletions where audit_mode = 'erase') as accounted`,
+    );
+    const row = result.rows[0];
+    if (!row || row.entries === 0) return undefined;
+    return { entries: row.entries, unaccounted: Math.max(0, row.entries - Number(row.accounted ?? 0)) };
   }
 
   /** The newest retention checkpoint and the total removed so far, or nothing when the log was never pruned. */
