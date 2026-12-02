@@ -13,6 +13,13 @@ export const MAX_WEBHOOK_DESCRIPTION_LENGTH = 200;
 export const MAX_WEBHOOK_EVENT_PATTERNS = 50;
 export const MAX_WEBHOOK_ORGANIZATIONS = 100;
 export const MAX_WEBHOOK_CLAIM = 100;
+/** Endpoints an organization may register by itself, by default and at most. (The operator's own endpoints have their own cap.) */
+export const DEFAULT_MAX_ORGANIZATION_WEBHOOK_ENDPOINTS = 10;
+export const MAX_ORGANIZATION_WEBHOOK_ENDPOINTS_CAP = 50;
+/** Deliveries one endpoint of an organization may have waiting; past it nothing more is queued and the endpoint is switched off (`too_many_pending`). */
+export const MAX_ORGANIZATION_WEBHOOK_PENDING = 1000;
+/** How many deliveries of ONE endpoint a fair claim hands out at once. */
+export const WEBHOOK_FAIR_SHARE = 5;
 export const MAX_WEBHOOK_LEASE_SECONDS = 3600;
 /** The previous secret keeps signing for at most this long after a rotation, so a receiver can switch with no downtime. */
 export const MAX_WEBHOOK_SECRET_GRACE_SECONDS = 7 * 24 * 3600;
@@ -26,6 +33,12 @@ export interface CreateWebhookEndpointInput {
   /** `whsec_…`, stored as written: the worker needs it to sign. */
   secret: string;
   createdBy: Identity;
+  /**
+   * Makes it an endpoint of ONE organization: `organizations` must then be exactly `[organizationId]` and `maxPerOrganization` (1 to 50)
+   * is how many such endpoints the organization may hold, decided atomically with the insert (`webhook_endpoint_limit`).
+   */
+  organizationId?: string;
+  maxPerOrganization?: number;
 }
 
 export interface UpdateWebhookEndpointInput {
@@ -44,7 +57,7 @@ export interface SearchWebhookEndpointsOptions {
 }
 
 export interface WebhookEndpointRepository {
-  /** `webhook_endpoint_limit` at 100 endpoints. */
+  /** `webhook_endpoint_limit` at 100 operator endpoints, or at `maxPerOrganization` for an organization's. */
   create(input: CreateWebhookEndpointInput): Promise<WebhookEndpoint>;
   /** `webhook_endpoint_not_found`; `webhook_version_conflict` when `expectedVersion` is stale. */
   update(id: string, input: UpdateWebhookEndpointInput): Promise<WebhookEndpoint>;
@@ -61,9 +74,20 @@ export interface WebhookEndpointRepository {
    * `null` when the endpoint is gone.
    */
   recordAttempt(id: string, input: { success: boolean; at?: Date; disableAfter?: number; disableAfterMs?: number }): Promise<WebhookEndpoint | null>;
+  /** Any endpoint, the operator's or an organization's. */
   findById(id: string): Promise<WebhookEndpoint | null>;
+  /** The OPERATOR's endpoints only: an organization's never appear here, however many there are. */
   search(options?: SearchWebhookEndpointsOptions): Promise<WebhookEndpoint[]>;
   count(options?: Pick<SearchWebhookEndpointsOptions, "status">): Promise<number>;
+  /** The endpoints of ONE organization, keyset-paged by `id`. */
+  searchByOrganization(organizationId: string, options?: SearchWebhookEndpointsOptions): Promise<WebhookEndpoint[]>;
+  countByOrganization(organizationId: string, options?: Pick<SearchWebhookEndpointsOptions, "status">): Promise<number>;
+  /**
+   * The endpoints of the organization that can still be sent an event: the enabled ones, and those the worker switched off for
+   * `too_many_failures` (they keep collecting, so a feed is not lost while their owner looks into it). Keyset by `id`: ask for
+   * the next page with `after`, and never assume the organization has few.
+   */
+  listForEvent(organizationId: string, options?: { limit?: number; after?: string }): Promise<WebhookEndpoint[]>;
   /** Deletes the endpoint and its deliveries. */
   delete(id: string): Promise<boolean>;
 }
@@ -84,6 +108,12 @@ export interface ClaimWebhookDeliveriesOptions {
   limit?: number;
   /** How long the claim holds a delivery before another worker may take it (a worker that died). Default 60, at most 3600. */
   leaseSeconds?: number;
+  /**
+   * Fair share: hand out at most this many deliveries of ONE endpoint (1 to 100), so a receiver with thousands of slow deliveries cannot
+   * take the whole batch from everyone else. Chosen from the oldest due deliveries (a bounded window, so it stays cheap on millions).
+   * Omitted: oldest first with no per-endpoint limit.
+   */
+  perEndpoint?: number;
   now?: Date;
 }
 
@@ -126,7 +156,8 @@ export interface WebhookDeliveryRepository {
   findById(id: string): Promise<WebhookDelivery | null>;
   /** Newest first, keyset-paged by `seq`. */
   search(options?: SearchWebhookDeliveriesOptions): Promise<WebhookDelivery[]>;
-  count(options?: { endpointId?: string; status?: WebhookDeliveryStatus }): Promise<number>;
+  /** `limit` stops counting there (ask for the cap plus one to learn "at least the cap"): it costs a page of work however many match. */
+  count(options?: { endpointId?: string; status?: WebhookDeliveryStatus; limit?: number }): Promise<number>;
   /** Deletes delivered deliveries delivered before `before`; returns how many. Pending and dead ones are never touched. */
   pruneDelivered(before: Date): Promise<number>;
 }
@@ -197,12 +228,14 @@ export function endpointWants(endpoint: Pick<WebhookEndpoint, "events" | "organi
   return endpoint.events.some((pattern) => pattern === "*" || pattern === event.type || (pattern.endsWith(".*") && event.type.startsWith(pattern.slice(0, -1))));
 }
 
-export function resolveWebhookClaim(options: ClaimWebhookDeliveriesOptions = {}): { limit: number; leaseSeconds: number; now: Date } {
+export function resolveWebhookClaim(options: ClaimWebhookDeliveriesOptions = {}): { limit: number; leaseSeconds: number; now: Date; perEndpoint: number | undefined } {
   const limit = options.limit ?? 20;
   const leaseSeconds = options.leaseSeconds ?? 60;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_WEBHOOK_CLAIM) throw new WebhookError(`limit must be an integer between 1 and ${MAX_WEBHOOK_CLAIM}.`);
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 1 || leaseSeconds > MAX_WEBHOOK_LEASE_SECONDS) throw new WebhookError(`leaseSeconds must be an integer between 1 and ${MAX_WEBHOOK_LEASE_SECONDS}.`);
-  return { limit, leaseSeconds, now: options.now ?? new Date() };
+  const perEndpoint = options.perEndpoint;
+  if (perEndpoint !== undefined && (!Number.isInteger(perEndpoint) || perEndpoint < 1 || perEndpoint > MAX_WEBHOOK_CLAIM)) throw new WebhookError(`perEndpoint must be an integer between 1 and ${MAX_WEBHOOK_CLAIM}.`);
+  return { limit, leaseSeconds, now: options.now ?? new Date(), perEndpoint };
 }
 
 export function assertWebhookDelivery(input: EnqueueWebhookDeliveryInput): void {
@@ -233,12 +266,34 @@ export function assertWebhookVersion(row: { version: number }, expected: number 
 export function assertValidCreateWebhookEndpoint(input: CreateWebhookEndpointInput) {
   assertWebhookId(input.id, "endpoint id");
   assertWebhookSecret(input.secret);
+  const organizations = normalizeWebhookOrganizations(input.organizations);
+  if (input.organizationId !== undefined) {
+    assertWebhookId(input.organizationId, "organization id");
+    if (organizations === "*" || organizations.length !== 1 || organizations[0] !== input.organizationId) {
+      throw new WebhookError("An endpoint of an organization receives the events of that organization and no other.", "webhook_organizations_invalid");
+    }
+    const max = input.maxPerOrganization;
+    if (!Number.isInteger(max) || (max as number) < 1 || (max as number) > MAX_ORGANIZATION_WEBHOOK_ENDPOINTS_CAP) {
+      throw new WebhookError(`maxPerOrganization is a whole number from 1 to ${MAX_ORGANIZATION_WEBHOOK_ENDPOINTS_CAP}.`);
+    }
+  }
   return {
     url: normalizeWebhookUrl(input.url),
     description: normalizeWebhookDescription(input.description),
     events: normalizeWebhookEvents(input.events),
-    organizations: normalizeWebhookOrganizations(input.organizations),
+    organizations,
   };
+}
+
+/** The organization of an endpoint is fixed for its life: only the operator's endpoints can change which organizations they serve. */
+export function assertWebhookOrganizationsChangeable(current: { organizationId?: string | null | undefined }, input: UpdateWebhookEndpointInput): void {
+  if (current.organizationId != null && input.organizations !== undefined) {
+    throw new WebhookError("The organization of an endpoint cannot be changed.", "webhook_organizations_invalid");
+  }
+}
+
+export function clampWebhookEndpointPage(limit: number | undefined): number {
+  return Math.min(Math.max(Math.trunc(limit ?? 50), 1), 200);
 }
 
 export function assertValidUpdateWebhookEndpoint(input: UpdateWebhookEndpointInput) {

@@ -4,8 +4,11 @@ import {
   createIntegrationService,
   createMemoryIntegrationStorage,
   createMemoryStorage,
+  createMemoryWebhookStorage,
   createOrganizationKeyAuthenticator,
+  createOrganizationWebhookService,
   createOrganizationWithOwner,
+  publishOrganizationEvent,
   registerIntegrationPermissions,
 } from "../index.js";
 
@@ -34,5 +37,23 @@ describe("guides/integrations.md: the minimal embedded example", () => {
     expect(principal?.hasScope("invoices:read")).toBe(true); // implied by invoices:write
     expect(principal?.hasScope("reports:read")).toBe(false);
     expect(await authenticator.authenticateHeader("Bearer nope")).toBeNull();
+  });
+
+  it("works as written for the webhooks of an organization", async () => {
+    const storage = createMemoryStorage();
+    const integrations = createMemoryIntegrationStorage({ auditLogs: storage.auditLogs, organizations: storage.organizations });
+    const owner = { provider: "auth", subject: "ana" };
+    await registerIntegrationPermissions(storage.permissions);
+    await integrations.events.register({ type: "invoice.paid", description: "An invoice was paid", group: "Billing" });
+    await createOrganizationWithOwner(storage, { organizationId: "org_1", organizationName: "Acme", ownerRoleId: "role_owner", membershipId: "m_1", ownerIdentity: owner });
+
+    const webhooks = createMemoryWebhookStorage({ auditLogs: storage.auditLogs, organizations: storage.organizations });
+    const tenantWebhooks = createOrganizationWebhookService({ webhooks, catalog: integrations.events, organizations: storage });
+    const { endpoint, secret } = await tenantWebhooks.createEndpoint({ organizationId: "org_1", actor: owner, url: "https://hooks.customer.com/acme", events: ["invoice.*"] });
+    expect(secret.startsWith("whsec_")).toBe(true);
+    expect(endpoint.organizationId).toBe("org_1");
+
+    const event = await publishOrganizationEvent({ catalog: integrations.events, outbox: storage.outbox }, { organizationId: "org_1", type: "invoice.paid", id: "evt_inv_1001", payload: { invoiceId: "inv_1001" } });
+    expect(event.id).toBe("evt_inv_1001");
   });
 });

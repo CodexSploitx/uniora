@@ -5,7 +5,7 @@ permissions of **your** domain (`invoices:read`, not `members:write`), and later
 business. UNIORA already has the hard parts for its own use (hashed keys, rotation, rate limits, signing, SSRF defence); this module gives
 them to **your** application and to **each organization**.
 
-This page covers the API keys and the catalog. Webhooks per organization and the HTTP routes are added by the next steps of the same
+This page covers the API keys, the catalog and the webhooks of an organization. The HTTP routes are added by the next steps of the same
 feature and extend this page. The keys and the catalog are stored by the in-memory storage (tests) or by SQLite and PostgreSQL (below).
 
 ## How it fits together
@@ -79,6 +79,58 @@ const integrations = createPostgresIntegrationStorage(pool); // pass the Pool, n
 - **Everything is paged and indexed.** `keys.search` is keyset-paged by `(created_at, id)` over `(organization_id, created_at desc, id desc)`; authenticating a key is one read by primary key joined to the organization; "which keys hold this scope" uses a GIN index (PostgreSQL) or a junction table (SQLite), so retiring a scope never scans the keys. See [Performance](performance.md).
 - **Least privilege.** Your API only needs to read keys, read the organization's status and update `last_used_at`; see `guides/sql/least-privilege-roles.sql`.
 
+## Webhooks of an organization
+
+The same Owner can register **webhook endpoints**: URLs of the customer's own systems that receive the events *your application* declared
+(`invoice.paid`), signed with [Standard Webhooks](https://www.standardwebhooks.com/). It reuses what UNIORA already has for the operator's
+webhooks (the signature and `verifyWebhook`, retries with backoff, the secret rotation with a grace period, the SSRF protection and the same
+delivery worker), with two differences that matter: an endpoint belongs to **one** organization and only ever receives *that organization's*
+events, and its URL is held to a **stricter policy** than yours.
+
+```ts
+import {
+  createMemoryWebhookStorage,
+  createOrganizationWebhookService,
+  publishOrganizationEvent,
+  registerIntegrationPermissions,
+} from "@uniora/core";
+// Databases: createPostgresWebhookStorage(pool) / createSqliteWebhookStorage(db), after `uniora migrate` (PostgreSQL 0051, SQLite 0035).
+
+const webhooks = createMemoryWebhookStorage({ auditLogs: storage.auditLogs, organizations: storage.organizations });
+const tenantWebhooks = createOrganizationWebhookService({ webhooks, catalog: integrations.events, organizations: storage });
+
+// The Owner's screen: register where to send, and which events.
+const { endpoint, secret } = await tenantWebhooks.createEndpoint({
+  organizationId: "org_1",
+  actor: owner,
+  url: "https://hooks.customer.com/acme",
+  events: ["invoice.*"], // an exact type, a prefix (`group.*`) or `*`: always of YOUR catalog
+});
+// `secret` (whsec_…) is shown ONCE; the Owner configures it in their receiver and verifies with `verifyWebhook`.
+
+// Your application, where the thing happens: record the event in the SAME transaction as the change.
+await publishOrganizationEvent({ catalog: integrations.events, outbox: storage.outbox }, { organizationId: "org_1", type: "invoice.paid", id: "evt_inv_1001", payload: { invoiceId: "inv_1001" } });
+```
+
+Something has to send what was recorded: the **dispatcher** of `@uniora/server` (inside `uniora server start`, or `createWebhookDispatcher` in your own worker). Turn on the organizations' side
+by giving it your catalog; everything else is the same as for the operator's webhooks ([Webhooks](server.md#webhooks)):
+
+```ts
+createWebhookDispatcher({
+  webhooks,
+  outbox: storage.outbox,
+  userAgent: "acme-webhooks/1", // what your customers' receivers see; the default is `uniora-webhooks/1`
+  integrations: { catalog: integrations.events /*, urlPolicy, maxPendingPerEndpoint: 1000, fairShare: 5 */ },
+});
+```
+
+- **Only your catalog.** An event reaches an organization's endpoint only if its type is in your catalog *and* it carries that organization's id. UNIORA's own events (`member.blocked`) never go to a customer unless you register them on purpose. `publishOrganizationEvent` refuses a type that is not in the catalog.
+- **A stricter URL policy.** A customer's endpoint must be `https` and point to a public host (no `localhost`, private ranges, link-local or cloud metadata addresses), is checked when it is saved, edited and **at every send** against the address it really connects to, and redirects are never followed. What you allow your *own* receivers (`urlPolicy` of the dispatcher: a private network for development) is **not inherited** by a customer. Set `urlPolicy` of the service **and** `integrations.urlPolicy` of the dispatcher to the same, only if you must loosen it.
+- **A noisy neighbor cannot starve the others.** At most 10 endpoints per organization (`limits.maxEndpoints`, at most 50); at most 1000 deliveries waiting per endpoint, past which nothing more is queued and the endpoint is switched off with the reason `too_many_pending` (its owner sees it and switches it on again); the usual switch-off after many failures in a row; and a **fair claim**: the worker takes at most 5 deliveries of the same endpoint per round, so a thousand slow ones from one customer do not hold up everyone else.
+- **Visibility for the Owner.** `listEndpoints`, `listDeliveries` (paged; the stored error is a short sanitized text, never the receiver's answer), `requeueDelivery` (only a dead one), `rotateSecret`, `disableEndpoint`/`enableEndpoint`, `sendTest` (queues a signed `webhook.test` event: nobody runs anything on your server) and `listEvents` (the catalog, for the screen that subscribes). Permissions: `webhooks.manage` (implies `webhooks.read`), held by the Owner.
+- **Same rules as keys.** `requiredFeature` closes creating and switching on (reading, switching off and deleting always work); another organization's endpoint answers `webhook_endpoint_not_found`; every change is audited in the organization's own log with the host of the URL, never the URL or a secret.
+- The endpoint, its deliveries and its secret belong to the organization and go away with it.
+
 ## What the catalog does
 
 ```ts
@@ -116,6 +168,7 @@ All of them are `IntegrationError` with a stable `code` (see [Errors](errors.md#
 `integration_forbidden` (403), `integration_feature_disabled`, `integration_scope_unknown`, `integration_scope_deprecated`,
 `integration_scope_not_grantable` (the ceiling), `organization_key_limit` (revoke one first), `organization_key_not_found`,
 `organization_key_version_conflict` (read it again and retry), `organization_key_invalid` (bad scopes, rate or expiry).
+For webhooks also `webhook_endpoint_not_found`, `webhook_endpoint_limit` (the organization already has its endpoints), `webhook_url_invalid` (not `https` or not a public host), `webhook_events_invalid` and `integration_event_unknown` (an event that is not in your catalog).
 
 ## Adopting it in a project that already has its own keys
 

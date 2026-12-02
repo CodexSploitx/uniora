@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { createWebhookService, verifyWebhook } from "@uniora/core";
+import { createOrganizationWebhookService, createOrganizationWithOwner, createWebhookService, generateWebhookSecret, publishOrganizationEvent, registerIntegrationPermissions, verifyWebhook } from "@uniora/core";
 import type { OutboxRepository, WebhookService, WebhookStorage } from "@uniora/core";
 import { createWebhookDispatcher, sendWebhook } from "./index.js";
 import type { WebhookDispatcher } from "./index.js";
@@ -136,7 +136,7 @@ describe("sendWebhook", () => {
 describe.each(BACKENDS)("webhook dispatcher over %s", (name: BackendName) => {
   let backend: Backend;
 
-  async function boot(overrides: Parameters<typeof createWebhookDispatcher>[0] extends infer O ? Partial<O> : never = {}) {
+  async function boot(overrides: Parameters<typeof createWebhookDispatcher>[0] extends infer O ? Partial<O> : never = {}, tenant?: { urlPolicy?: typeof LOCAL; maxPendingPerEndpoint?: number }) {
     backend = await createBackend(name);
     closers.push(() => backend.close());
     // A little ahead of the real clock: what the storage stamps "now" (an event just queued) is always due for this clock.
@@ -148,6 +148,7 @@ describe.each(BACKENDS)("webhook dispatcher over %s", (name: BackendName) => {
       urlPolicy: LOCAL,
       now: () => clock.now,
       pollIntervalMs: 10,
+      ...(tenant ? { integrations: { catalog: backend.integrations.events, ...tenant } } : {}),
       ...overrides,
     });
     closers.push(() => dispatcher.stop());
@@ -407,9 +408,85 @@ describe.each(BACKENDS)("webhook dispatcher over %s", (name: BackendName) => {
     expect((await f.backend.storage.outbox.findById("evt_1"))?.status).toBe("pending");
   });
 
+  describe("endpoints of organizations", () => {
+    const owner = { provider: "auth", subject: "ana" };
+    const stranger = { provider: "auth", subject: "bob" };
+
+    async function world(tenant: { urlPolicy?: typeof LOCAL; maxPendingPerEndpoint?: number } = {}, overrides: Parameters<typeof boot>[0] = {}) {
+      const booted = await boot(overrides, tenant);
+      const { storage } = backend;
+      await registerIntegrationPermissions(storage.permissions);
+      await createOrganizationWithOwner(storage, { organizationId: "org_acme", organizationName: "Acme", ownerRoleId: "role_a", membershipId: "m_a", ownerIdentity: owner });
+      await createOrganizationWithOwner(storage, { organizationId: "org_globex", organizationName: "Globex", ownerRoleId: "role_g", membershipId: "m_g", ownerIdentity: stranger });
+      await backend.integrations.events.register({ type: "invoice.paid", description: "An invoice was paid" });
+      await backend.integrations.events.register({ type: "invoice.created", description: "An invoice was created" });
+      const tenants = createOrganizationWebhookService({ webhooks: backend.webhooks, catalog: backend.integrations.events, organizations: storage, urlPolicy: LOCAL });
+      const send = (id: string, type: string, organizationId: string) => publishOrganizationEvent({ catalog: backend.integrations.events, outbox: storage.outbox }, { id, type, organizationId, payload: { invoiceId: id } });
+      return { ...booted, tenants, send };
+    }
+
+    it("sends an organization's events to its own endpoints only, signed with their secret, and never an event the application did not declare", async () => {
+      const { dispatcher, publish, tenants, send, service } = await world({ urlPolicy: LOCAL }, { userAgent: "acme-webhooks/1" });
+      const [acme, globex, operatorOnly] = await Promise.all([track(await receiver()), track(await receiver()), track(await receiver())]);
+      const mine = await tenants.createEndpoint({ actor: owner, organizationId: "org_acme", url: acme.url, events: ["*"] });
+      await tenants.createEndpoint({ actor: stranger, organizationId: "org_globex", url: globex.url, events: ["invoice.paid"] });
+      await service.createEndpoint({ actor: operator, url: operatorOnly.url, events: ["*"] });
+      await send("evt_1", "invoice.paid", "org_acme");
+      await send("evt_2", "invoice.created", "org_globex");
+      await publish("evt_3", "membership.blocked", "org_acme"); // UNIORA's own event: not in the application's catalog
+      await dispatcher.tick();
+      const ids = (r: { received: Received[] }) => r.received.map((item) => JSON.parse(item.body).id).sort();
+      expect(ids(acme)).toEqual(["evt_1"]);
+      expect(ids(globex)).toEqual([]);
+      expect(ids(operatorOnly)).toEqual(["evt_1", "evt_2", "evt_3"]);
+      const { body, headers } = acme.received[0]!;
+      expect(headers["user-agent"]).toBe("acme-webhooks/1");
+      expect(verifyWebhook({ body, headers: { id: headers["webhook-id"] as string, timestamp: headers["webhook-timestamp"] as string, signature: headers["webhook-signature"] as string }, secrets: mine.secret })).toBe(true);
+      expect((await backend.storage.outbox.findById("evt_3"))?.status).toBe("delivered");
+    });
+
+    it("applies the tenant URL policy at the moment of sending, not the operator's", async () => {
+      const { dispatcher, send } = await world(); // the operator allows private networks; tenants get the safe default
+      const target = track(await receiver());
+      // Registered straight in the storage, as if the policy had been looser when it was saved: the dispatcher still refuses to send.
+      await backend.webhooks.endpoints.create({ id: "whe_old", url: target.url, events: ["*"], organizations: ["org_acme"], organizationId: "org_acme", maxPerOrganization: 10, secret: generateWebhookSecret(), createdBy: owner });
+      await send("evt_1", "invoice.paid", "org_acme");
+      expect(await dispatcher.tick()).toMatchObject({ fannedOut: 1, delivered: 0, failed: 1 });
+      expect(target.received).toHaveLength(0);
+      expect((await backend.webhooks.deliveries.findById("whe_old:evt_1"))?.lastError).toBeTruthy();
+    });
+
+    it("switches an endpoint off when too many deliveries wait, keeps what is queued, and sends it all once it is on again", async () => {
+      const { clock, dispatcher, tenants, send } = await world({ urlPolicy: LOCAL, maxPendingPerEndpoint: 2 });
+      const target = track(await receiver());
+      const { endpoint } = await tenants.createEndpoint({ actor: owner, organizationId: "org_acme", url: target.url, events: ["invoice.*"] });
+      await send("evt_1", "invoice.paid", "org_acme");
+      await send("evt_2", "invoice.paid", "org_acme");
+      await send("evt_3", "invoice.paid", "org_acme");
+      await dispatcher.tick();
+      const off = await tenants.getEndpoint({ actor: owner, organizationId: "org_acme", endpointId: endpoint.id });
+      expect(off).toMatchObject({ status: "disabled", disabledReason: "too_many_pending" });
+      expect(target.received).toHaveLength(0);
+      expect(await backend.webhooks.deliveries.count({ endpointId: endpoint.id, status: "pending" })).toBe(2);
+      await tenants.enableEndpoint({ actor: owner, organizationId: "org_acme", endpointId: endpoint.id });
+      clock.now = new Date(clock.now.getTime() + 1000);
+      await dispatcher.tick();
+      expect(target.received.map((item) => JSON.parse(item.body).id).sort()).toEqual(["evt_1", "evt_2"]);
+    });
+
+    it("delivers the test event the owner asked for", async () => {
+      const { dispatcher, tenants } = await world({ urlPolicy: LOCAL });
+      const target = track(await receiver());
+      const { endpoint } = await tenants.createEndpoint({ actor: owner, organizationId: "org_acme", url: target.url, events: ["invoice.paid"] });
+      await tenants.sendTest({ actor: owner, organizationId: "org_acme", endpointId: endpoint.id });
+      await dispatcher.tick();
+      expect(JSON.parse(target.received[0]!.body)).toMatchObject({ type: "webhook.test", organizationId: "org_acme" });
+    });
+  });
+
   it("refuses nonsense settings", () => {
     const base = { webhooks: {} as WebhookStorage, outbox: {} as OutboxRepository };
-    for (const bad of [{ concurrency: 0 }, { disableAfterMinutes: -1 }, { timeoutMs: 10 }, { maxAttempts: 0 }, { pollIntervalMs: 1 }, { retainDeliveredDays: 0 }, { disableAfterFailures: 0 }]) {
+    for (const bad of [{ concurrency: 0 }, { disableAfterMinutes: -1 }, { timeoutMs: 10 }, { maxAttempts: 0 }, { pollIntervalMs: 1 }, { retainDeliveredDays: 0 }, { disableAfterFailures: 0 }, { userAgent: "bad\nagent" }, { integrations: { catalog: {} as never, fairShare: 0 } }, { integrations: { catalog: {} as never, maxPendingPerEndpoint: 0 } }]) {
       expect(() => createWebhookDispatcher({ ...base, ...bad }), JSON.stringify(bad)).toThrow(RangeError);
     }
   });

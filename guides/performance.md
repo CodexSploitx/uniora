@@ -39,6 +39,18 @@ Studio never counts the whole table on the request path: it shows "10,000+" (or 
 | Is a scope held by any key? (`unregister`) | 0.1 ms | 0.03–10 ms | junction index (SQLite), GIN index (PostgreSQL) |
 | How many keys hold a scope (`countHoldingScope`) | 2 ms | 270 ms for 50,000 matches | the same indexes; PostgreSQL has to visit each matching key |
 
+### Webhooks of organizations
+
+Measured with **100,000 endpoints** of 20,000 organizations, 20 of the operator, and **5,000,000 deliveries** (250,000 of them waiting, and one endpoint with 1,000 waiting) on PostgreSQL:
+
+| Operation | Time | Plan |
+| --- | --- | --- |
+| The operator's endpoints (`search`, the listing the dispatcher reads) | 0.03 ms | partial index `where organization_id is null`: the 100,000 organization endpoints are never visited |
+| Endpoints of one organization that can receive an event (`listForEvent`) | 0.1 ms | index `(organization_id, id)` |
+| "Does this endpoint already have its maximum of waiting deliveries?" (`count` with `limit`) | 0.01–0.3 ms | partial index of waiting deliveries; it stops at the limit |
+| Claim a batch, oldest first (operator's webhooks, unchanged) | 0.2 ms | |
+| Claim a batch with a fair share per endpoint | 7 ms | the oldest 2,000 due deliveries of enabled endpoints, ranked per endpoint: the cost does not grow with the queue |
+
 ### Known limits
 
 - **PostgreSQL, a term that matches a few percent of the table and is clustered in id order** (for example `user12` when ids and subjects are created together): the first page can take about half a second, because PostgreSQL has to read most of the matches to know which come first. Rare terms and very common terms are fast; the middle is the slow part.

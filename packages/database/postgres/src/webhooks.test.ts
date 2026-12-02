@@ -3,6 +3,7 @@ import { defineWebhookConformance, type WebhookHarness } from "@uniora/storage-c
 import { createTestPool } from "./test-pool.js";
 import { applyMigrations } from "./migrate.js";
 import { createPostgresWebhookStorage } from "./webhook-storage.js";
+import { createPostgresStorage } from "./storage.js";
 
 let pool: Pool;
 
@@ -17,9 +18,10 @@ const harness: WebhookHarness = {
   },
   async reset() {
     await pool.query("truncate table uniora_webhooks.deliveries, uniora_webhooks.endpoints cascade");
-    await pool.query("truncate table uniora.audit_logs, uniora.audit_log_checkpoints cascade");
+    await pool.query("truncate table uniora.audit_logs, uniora.audit_log_checkpoints, uniora.organizations cascade");
   },
   storage: () => createPostgresWebhookStorage(pool),
+  organizations: () => createPostgresStorage(pool),
   probe: {
     async dumpWebhookText() {
       const rows = await pool.query("select secret as t from uniora_webhooks.endpoints");

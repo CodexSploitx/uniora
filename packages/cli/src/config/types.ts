@@ -41,7 +41,7 @@ export interface UnioraServerConfig {
   /** Rutas `/v1/platform`: el almacenamiento lo pone la CLI. */
   readonly platform?: Omit<PlatformConfig, "storage">;
   /** Webhooks: el almacenamiento y la salida (outbox) los pone la CLI. */
-  readonly webhooks?: Omit<WebhooksConfig, "storage" | "outbox">;
+  readonly webhooks?: Omit<WebhooksConfig, "storage" | "outbox" | "integrations">;
 }
 
 export interface UnioraConfig {

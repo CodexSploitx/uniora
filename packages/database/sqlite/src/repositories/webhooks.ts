@@ -21,17 +21,20 @@ import {
   assertValidUpdateWebhookEndpoint,
   assertWebhookDelivery,
   assertWebhookId,
+  assertWebhookOrganizationsChangeable,
   assertWebhookSecret,
   assertWebhookVersion,
+  clampWebhookEndpointPage,
   normalizeWebhookReason,
   resolveWebhookClaim,
 } from "@uniora/core";
 import type { SqliteExecutor } from "../executor.js";
 import { jsonList, parseList } from "../json.js";
-import { isUniqueViolation } from "../sqlite-errors.js";
+import { isForeignKeyViolation, isUniqueViolation } from "../sqlite-errors.js";
 
 interface EndpointRow {
   id: string;
+  organization_id: string | null;
   url: string;
   description: string | null;
   events: string;
@@ -51,11 +54,12 @@ interface EndpointRow {
 }
 /** Everything but the secrets: they are read by `signingSecrets` and nowhere else. */
 const ENDPOINT_COLUMNS =
-  "id, url, description, events, all_organizations, organization_ids, status, disabled_reason, disabled_at, consecutive_failures, last_success_at, last_failure_at, created_at, created_by_provider, created_by_subject, updated_at, version";
+  "id, organization_id, url, description, events, all_organizations, organization_ids, status, disabled_reason, disabled_at, consecutive_failures, last_success_at, last_failure_at, created_at, created_by_provider, created_by_subject, updated_at, version";
 
 const date = (value: string | null): Date | undefined => (value === null ? undefined : new Date(value));
 const toEndpoint = (row: EndpointRow): WebhookEndpoint => ({
   id: row.id,
+  ...(row.organization_id !== null ? { organizationId: row.organization_id } : {}),
   url: row.url,
   ...(row.description !== null ? { description: row.description } : {}),
   events: parseList(row.events).sort(),
@@ -85,13 +89,17 @@ export function createWebhookEndpointRepository(db: SqliteExecutor): WebhookEndp
       const valid = assertValidCreateWebhookEndpoint(input);
       const now = new Date();
       return db.atomic(async () => {
-        const { rows } = await db.query<{ n: number }>("select count(*) as n from uniora_webhook_endpoints");
-        if (Number(rows[0]!.n) >= MAX_WEBHOOK_ENDPOINTS) throw new WebhookError(`At most ${MAX_WEBHOOK_ENDPOINTS} webhook endpoints.`, "webhook_endpoint_limit");
+        const organizationId = input.organizationId ?? null;
+        const { rows } = await db.query<{ n: number }>("select count(*) as n from uniora_webhook_endpoints where organization_id is ?1", [organizationId]);
+        if (organizationId === null && Number(rows[0]!.n) >= MAX_WEBHOOK_ENDPOINTS) throw new WebhookError(`At most ${MAX_WEBHOOK_ENDPOINTS} webhook endpoints.`, "webhook_endpoint_limit");
+        if (organizationId !== null && Number(rows[0]!.n) >= input.maxPerOrganization!) {
+          throw new WebhookError(`An organization can have at most ${input.maxPerOrganization} webhook endpoints.`, "webhook_endpoint_limit");
+        }
         try {
           const result = await db.query<EndpointRow>(
             `insert into uniora_webhook_endpoints
-               (id, url, description, events, all_organizations, organization_ids, secret, created_at, created_by_provider, created_by_subject, updated_at)
-             values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?8) returning ${ENDPOINT_COLUMNS}`,
+               (id, organization_id, url, description, events, all_organizations, organization_ids, secret, created_at, created_by_provider, created_by_subject, updated_at)
+             values (?1, ?11, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?8) returning ${ENDPOINT_COLUMNS}`,
             [
               input.id,
               valid.url,
@@ -103,11 +111,13 @@ export function createWebhookEndpointRepository(db: SqliteExecutor): WebhookEndp
               now,
               input.createdBy.provider,
               input.createdBy.subject,
+              organizationId,
             ],
           );
           return toEndpoint(result.rows[0]!);
         } catch (error) {
           if (isUniqueViolation(error)) throw new WebhookError(`A webhook endpoint with id "${input.id}" already exists.`);
+          if (isForeignKeyViolation(error)) throw new WebhookError(`Organization not found: ${organizationId}`, "webhook_organizations_invalid");
           throw error;
         }
       });
@@ -117,7 +127,9 @@ export function createWebhookEndpointRepository(db: SqliteExecutor): WebhookEndp
       const valid = assertValidUpdateWebhookEndpoint(input);
       assertWebhookId(id, "endpoint id");
       return db.atomic(async () => {
-        assertWebhookVersion(await need(id), input.expectedVersion);
+        const current = await need(id);
+        assertWebhookOrganizationsChangeable({ organizationId: current.organization_id }, input);
+        assertWebhookVersion(current, input.expectedVersion);
         const result = await db.query<EndpointRow>(
           `update uniora_webhook_endpoints set
              url = coalesce(?2, url),
@@ -215,17 +227,41 @@ export function createWebhookEndpointRepository(db: SqliteExecutor): WebhookEndp
     },
 
     async search(options: SearchWebhookEndpointsOptions = {}) {
-      const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
       const result = await db.query<EndpointRow>(
-        `select ${ENDPOINT_COLUMNS} from uniora_webhook_endpoints where (?1 is null or status = ?1) and (?2 is null or id > ?2) order by id limit ?3`,
-        [options.status ?? null, options.after ?? null, limit],
+        `select ${ENDPOINT_COLUMNS} from uniora_webhook_endpoints where organization_id is null and (?1 is null or status = ?1) and (?2 is null or id > ?2) order by id limit ?3`,
+        [options.status ?? null, options.after ?? null, clampWebhookEndpointPage(options.limit)],
       );
       return result.rows.map(toEndpoint);
     },
 
     async count(options = {}) {
-      const result = await db.query<{ n: number }>("select count(*) as n from uniora_webhook_endpoints where (?1 is null or status = ?1)", [options.status ?? null]);
+      const result = await db.query<{ n: number }>("select count(*) as n from uniora_webhook_endpoints where organization_id is null and (?1 is null or status = ?1)", [options.status ?? null]);
       return Number(result.rows[0]!.n);
+    },
+
+    async searchByOrganization(organizationId: string, options: SearchWebhookEndpointsOptions = {}) {
+      assertWebhookId(organizationId, "organization id");
+      const result = await db.query<EndpointRow>(
+        `select ${ENDPOINT_COLUMNS} from uniora_webhook_endpoints where organization_id = ?1 and (?2 is null or status = ?2) and (?3 is null or id > ?3) order by id limit ?4`,
+        [organizationId, options.status ?? null, options.after ?? null, clampWebhookEndpointPage(options.limit)],
+      );
+      return result.rows.map(toEndpoint);
+    },
+
+    async countByOrganization(organizationId: string, options = {}) {
+      assertWebhookId(organizationId, "organization id");
+      const result = await db.query<{ n: number }>("select count(*) as n from uniora_webhook_endpoints where organization_id = ?1 and (?2 is null or status = ?2)", [organizationId, options.status ?? null]);
+      return Number(result.rows[0]!.n);
+    },
+
+    async listForEvent(organizationId: string, options = {}) {
+      assertWebhookId(organizationId, "organization id");
+      const result = await db.query<EndpointRow>(
+        `select ${ENDPOINT_COLUMNS} from uniora_webhook_endpoints
+         where organization_id = ?1 and (status = 'enabled' or disabled_reason = 'too_many_failures') and (?2 is null or id > ?2) order by id limit ?3`,
+        [organizationId, options.after ?? null, clampWebhookEndpointPage(options.limit)],
+      );
+      return result.rows.map(toEndpoint);
     },
 
     async delete(id: string) {
@@ -276,6 +312,9 @@ const toDelivery = (row: DeliveryRow): WebhookDelivery => ({
   ...(row.last_duration_ms !== null ? { lastDurationMs: row.last_duration_ms } : {}),
 });
 
+/** How many of the oldest due deliveries a fair claim looks at. Bounded, so a claim costs the same with ten or ten million waiting. */
+const FAIR_WINDOW = 2000;
+
 export function createWebhookDeliveryRepository(db: SqliteExecutor): WebhookDeliveryRepository {
   return {
     async enqueue(input: EnqueueWebhookDeliveryInput) {
@@ -296,20 +335,36 @@ export function createWebhookDeliveryRepository(db: SqliteExecutor): WebhookDeli
     },
 
     async claim(options?: ClaimWebhookDeliveriesOptions) {
-      const { limit, leaseSeconds, now } = resolveWebhookClaim(options);
+      const { limit, leaseSeconds, now, perEndpoint } = resolveWebhookClaim(options);
       const leaseUntil = new Date(now.getTime() + leaseSeconds * 1000);
       return db.atomic(async () => {
+        // Fair share: the oldest FAIR_WINDOW due deliveries of enabled endpoints (a scan of the due index, so the cost does not grow with
+        // the queue), at most `perEndpoint` of each endpoint, oldest first. One receiver with a thousand waiting cannot fill a batch.
         const result = await db.query<DeliveryRow>(
-          `update uniora_webhook_deliveries
-           set attempts = attempts + 1, locked_until = ?3
-           where seq in (
-             select d.seq from uniora_webhook_deliveries d
-             join uniora_webhook_endpoints e on e.id = d.endpoint_id
-             where d.status = 'pending' and d.available_at <= ?1 and (d.locked_until is null or d.locked_until <= ?1) and e.status = 'enabled'
-             order by d.seq limit ?2
-           )
-           returning ${DELIVERY_COLUMNS}`,
-          [now, limit, leaseUntil],
+          perEndpoint === undefined
+            ? `update uniora_webhook_deliveries
+               set attempts = attempts + 1, locked_until = ?3
+               where seq in (
+                 select d.seq from uniora_webhook_deliveries d
+                 join uniora_webhook_endpoints e on e.id = d.endpoint_id
+                 where d.status = 'pending' and d.available_at <= ?1 and (d.locked_until is null or d.locked_until <= ?1) and e.status = 'enabled'
+                 order by d.seq limit ?2
+               )
+               returning ${DELIVERY_COLUMNS}`
+            : `update uniora_webhook_deliveries
+               set attempts = attempts + 1, locked_until = ?3
+               where seq in (
+                 select seq from (
+                   select seq, row_number() over (partition by endpoint_id order by seq) as rank from (
+                     select d.seq, d.endpoint_id from uniora_webhook_deliveries d
+                     join uniora_webhook_endpoints e on e.id = d.endpoint_id
+                     where d.status = 'pending' and d.available_at <= ?1 and (d.locked_until is null or d.locked_until <= ?1) and e.status = 'enabled'
+                     order by d.available_at, d.seq limit ${FAIR_WINDOW}
+                   )
+                 ) where rank <= ?4 order by seq limit ?2
+               )
+               returning ${DELIVERY_COLUMNS}`,
+          perEndpoint === undefined ? [now, limit, leaseUntil] : [now, limit, leaseUntil, perEndpoint],
         );
         return result.rows.map(toDelivery).sort((a, b) => a.seq - b.seq);
       });
@@ -363,8 +418,8 @@ export function createWebhookDeliveryRepository(db: SqliteExecutor): WebhookDeli
 
     async count(options = {}) {
       const result = await db.query<{ n: number }>(
-        "select count(*) as n from uniora_webhook_deliveries where (?1 is null or endpoint_id = ?1) and (?2 is null or status = ?2)",
-        [options.endpointId ?? null, options.status ?? null],
+        `select count(*) as n from (select 1 from uniora_webhook_deliveries where (?1 is null or endpoint_id = ?1) and (?2 is null or status = ?2) ${options.limit !== undefined ? "limit ?3" : ""})`,
+        options.limit !== undefined ? [options.endpointId ?? null, options.status ?? null, options.limit] : [options.endpointId ?? null, options.status ?? null],
       );
       return Number(result.rows[0]!.n);
     },

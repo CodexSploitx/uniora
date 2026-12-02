@@ -10,6 +10,12 @@ export type WebhookEndpointStatus = (typeof WEBHOOK_ENDPOINT_STATUSES)[number];
  */
 export interface WebhookEndpoint {
   readonly id: string;
+  /**
+   * Set when the endpoint belongs to ONE organization (registered by its Owner, see `createOrganizationWebhookService`): it then
+   * receives only that organization's events, `organizations` is exactly `[organizationId]` and it is never listed with the
+   * operator's endpoints. Absent for an endpoint the operator registered.
+   */
+  readonly organizationId?: string;
   readonly url: string;
   readonly description?: string;
   /** What it receives: an exact event type (`membership.blocked`), a prefix (`membership.*`) or everything (`*`). */

@@ -162,6 +162,11 @@ grant usage, select on all sequences in schema uniora to uniora_app;
 -- -- Studio / CLI: manage endpoints, requeue deliveries, and write the audit entries that go with each change.
 -- grant select, insert, update, delete on uniora_webhooks.endpoints to uniora_webhook_admin;
 -- grant select, update on uniora_webhooks.deliveries to uniora_webhook_admin;
+-- -- Webhooks of ORGANIZATIONS (migration 0051): the worker also reads your event catalog, to send only what your application declared, and
+-- -- the role behind your Owner's screen queues the test event it asks for:
+-- grant select on uniora.integration_events to uniora_webhook_worker;
+-- grant insert on uniora_webhooks.deliveries to uniora_webhook_admin;
+-- grant select on uniora.integration_events to uniora_webhook_admin;
 -- grant usage on schema uniora to uniora_webhook_admin;
 -- grant select, insert on uniora.audit_logs to uniora_webhook_admin;
 -- grant select on uniora.audit_log_checkpoints to uniora_webhook_admin;

@@ -454,6 +454,8 @@ sends nothing and a committed one cannot lose its event.
 
 They are managed **only** from the CLI and Studio (**Webhooks**: create, edit, enable/disable, rotate the secret, delete, and see the latest deliveries with a button to send a dead one again), never from an API route: an endpoint receives the events of every organization. Studio registers only public `https` URLs; a receiver on a private network is registered with the CLI and the `urlPolicy` of your config.
 
+**Webhooks of your customers' organizations.** The same dispatcher can also send the events *your application* declares to the endpoints each organization registers for itself (the Owner, through `createOrganizationWebhookService`), and only those of that organization: pass `webhooks: { …, integrations: { catalog: integrations.events } }` to `createUnioraServer` (or `integrations` to `createWebhookDispatcher`), and give it a `userAgent` of your own if you like. Customers' URLs are held to a stricter policy than the operator's (`https`, public hosts, never inherited from `urlPolicy`), each endpoint has a cap of waiting deliveries and takes a fair share of every round. See [Integrations](integrations.md#webhooks-of-an-organization).
+
 ```bash
 uniora webhooks create --url https://hooks.example.com/uniora --events 'membership.*,role.*' --orgs '*'
 #   -> prints the signing secret ONCE (whsec_…); it is not shown again
