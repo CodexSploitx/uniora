@@ -7560,7 +7560,7 @@ HTTP/1.1 201 Created
 
 **Send an invitation again** · operation `invitations.resend`
 
-Issues a NEW link (the old one stops working), extends the expiry and sends again. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).
+Issues a NEW link and sends again. A pending invitation keeps its id: its old link stops working and the expiry is extended. A revoked or expired invitation is left as it is (its link never works again) and a NEW invitation is created for the same address, roles and teams, with the caller as the inviter, so the answer carries a different `invitation.id`; it goes through every check of creating one (permission, reach over the roles, hourly limits, `already_member`, `duplicate_pending`, roles and teams that still exist). An accepted invitation answers `409 invitation_already_accepted`. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).
 
 - **Scope:** `invitations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
 - **Kind:** delegated (speaks for an end user)
@@ -7617,13 +7617,18 @@ Delegated calls also say who they speak for, in one of two ways: `Uniora-Actor-T
 - `400` `actor_required`
 - `400` `identity_provider_required`
 - `400` `identity_provider_reserved`
+- `400` `invitation_bad_request`
 - `403` `access_escalation`
 - `403` `access_owner_protected`
 - `403` `access_self_change`
 - `403` `access_target_stronger`
 - `403` `forbidden`
+- `403` `invitation_teams_forbidden`
 - `404` `invitation_not_found`
 - `404` `organization_not_found`
+- `409` `invitation_already_accepted`
+- `409` `invitation_already_member`
+- `409` `invitation_duplicate_pending`
 - `429` `invitation_cooldown`
 - `429` `invitation_rate_limited`
 - `501` `actor_token_unsupported`
@@ -7675,6 +7680,59 @@ HTTP/1.1 200 OK
     }
   },
   "acceptUrl": "https://app.test/invite/uinv_EXAMPLE_TOKEN_03___________________________",
+  "delivery": {
+    "status": "skipped",
+    "attempts": 0
+  }
+}
+```
+
+**Example: Send the revoked one again: a new invitation, with a different id**
+
+```bash
+curl -X POST "https://uniora.example.com/v1/organizations/org_acme/invitations/00000000-0000-4000-8000-000000000016/resend" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'Uniora-Actor-Subject: mgr' \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+```ts
+const result = await uniora.invitations.resend(
+  {
+    organizationId: "org_acme",
+    invitationId: "00000000-0000-4000-8000-000000000016",
+  },
+  { actor: { subject: "mgr" } },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "invitation": {
+    "id": "00000000-0000-4000-8000-000000000017",
+    "organizationId": "org_acme",
+    "email": "second@example.com",
+    "roleIds": [
+      "role_viewer"
+    ],
+    "teamIds": [],
+    "invitedBy": {
+      "provider": "main",
+      "subject": "mgr"
+    },
+    "status": "pending",
+    "createdAt": "2026-03-02T11:31:00.000Z",
+    "expiresAt": "2026-03-02T11:32:00.000Z",
+    "delivery": {
+      "status": "pending",
+      "attempts": 0,
+      "sends": 0
+    }
+  },
+  "acceptUrl": "https://app.test/invite/uinv_EXAMPLE_TOKEN_04___________________________",
   "delivery": {
     "status": "skipped",
     "attempts": 0
@@ -7778,9 +7836,9 @@ HTTP/1.1 200 OK
     "subject": "mgr"
   },
   "status": "revoked",
-  "createdAt": "2026-03-02T11:31:00.000Z",
-  "expiresAt": "2026-03-02T11:32:00.000Z",
-  "revokedAt": "2026-03-02T11:33:00.000Z",
+  "createdAt": "2026-03-02T11:33:00.000Z",
+  "expiresAt": "2026-03-02T11:34:00.000Z",
+  "revokedAt": "2026-03-02T11:35:00.000Z",
   "delivery": {
     "status": "pending",
     "attempts": 0,
@@ -7848,7 +7906,7 @@ HTTP/1.1 200 OK
     "Viewer"
   ],
   "teamNames": [],
-  "expiresAt": "2026-03-02T11:34:00.000Z"
+  "expiresAt": "2026-03-02T11:36:00.000Z"
 }
 ```
 
@@ -7958,9 +8016,9 @@ HTTP/1.1 200 OK
       "subject": "mgr"
     },
     "status": "accepted",
-    "createdAt": "2026-03-02T11:35:00.000Z",
-    "expiresAt": "2026-03-02T11:36:00.000Z",
-    "acceptedAt": "2026-03-02T11:37:00.000Z",
+    "createdAt": "2026-03-02T11:37:00.000Z",
+    "expiresAt": "2026-03-02T11:38:00.000Z",
+    "acceptedAt": "2026-03-02T11:39:00.000Z",
     "acceptedBy": {
       "provider": "main",
       "subject": "newbie-1"
@@ -8047,8 +8105,8 @@ HTTP/1.1 200 OK
       "group": "Billing",
       "sensitive": false,
       "implies": [],
-      "createdAt": "2026-03-02T11:38:00.000Z",
-      "updatedAt": "2026-03-02T11:39:00.000Z"
+      "createdAt": "2026-03-02T11:40:00.000Z",
+      "updatedAt": "2026-03-02T11:41:00.000Z"
     },
     {
       "key": "invoices:write",
@@ -8058,8 +8116,8 @@ HTTP/1.1 200 OK
       "implies": [
         "invoices:read"
       ],
-      "createdAt": "2026-03-02T11:40:00.000Z",
-      "updatedAt": "2026-03-02T11:41:00.000Z"
+      "createdAt": "2026-03-02T11:42:00.000Z",
+      "updatedAt": "2026-03-02T11:43:00.000Z"
     }
   ],
   "nextCursor": null
@@ -8122,15 +8180,15 @@ HTTP/1.1 200 OK
       "type": "invoice.created",
       "description": "An invoice was created",
       "group": "Billing",
-      "createdAt": "2026-03-02T11:42:00.000Z",
-      "updatedAt": "2026-03-02T11:43:00.000Z"
+      "createdAt": "2026-03-02T11:44:00.000Z",
+      "updatedAt": "2026-03-02T11:45:00.000Z"
     },
     {
       "type": "invoice.paid",
       "description": "An invoice was paid",
       "group": "Billing",
-      "createdAt": "2026-03-02T11:44:00.000Z",
-      "updatedAt": "2026-03-02T11:45:00.000Z"
+      "createdAt": "2026-03-02T11:46:00.000Z",
+      "updatedAt": "2026-03-02T11:47:00.000Z"
     }
   ],
   "nextCursor": null
@@ -8231,12 +8289,12 @@ HTTP/1.1 200 OK
         "invoices:write"
       ],
       "hint": "x9Kq",
-      "createdAt": "2026-03-02T11:46:00.000Z",
+      "createdAt": "2026-03-02T11:48:00.000Z",
       "createdBy": {
         "provider": "main",
         "subject": "owner"
       },
-      "updatedAt": "2026-03-02T11:47:00.000Z",
+      "updatedAt": "2026-03-02T11:49:00.000Z",
       "version": 1
     }
   ],
@@ -8350,12 +8408,12 @@ Location: /v1/organizations/org_acme/api-keys/EXAMPLEKEY000001
       "invoices:write"
     ],
     "hint": "x9Kq",
-    "createdAt": "2026-03-02T11:48:00.000Z",
+    "createdAt": "2026-03-02T11:50:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
     },
-    "updatedAt": "2026-03-02T11:49:00.000Z",
+    "updatedAt": "2026-03-02T11:51:00.000Z",
     "version": 1
   },
   "token": "acme_live_EXAMPLEKEY000001_EXAMPLE_SECRET_000001_NEVER_SHOWN_AGAIN_"
@@ -8565,12 +8623,12 @@ ETag: "1"
     "invoices:write"
   ],
   "hint": "x9Kq",
-  "createdAt": "2026-03-02T11:50:00.000Z",
+  "createdAt": "2026-03-02T11:52:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "updatedAt": "2026-03-02T11:51:00.000Z",
+  "updatedAt": "2026-03-02T11:53:00.000Z",
   "version": 1
 }
 ```
@@ -8681,12 +8739,12 @@ ETag: "2"
     "invoices:read"
   ],
   "hint": "x9Kq",
-  "createdAt": "2026-03-02T11:52:00.000Z",
+  "createdAt": "2026-03-02T11:54:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "updatedAt": "2026-03-02T11:53:00.000Z",
+  "updatedAt": "2026-03-02T11:55:00.000Z",
   "version": 2
 }
 ```
@@ -8810,12 +8868,12 @@ Location: /v1/organizations/org_acme/api-keys/EXAMPLEKEY000002
       "invoices:read"
     ],
     "hint": "x9Kq",
-    "createdAt": "2026-03-02T11:54:00.000Z",
+    "createdAt": "2026-03-02T11:56:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
     },
-    "updatedAt": "2026-03-02T11:55:00.000Z",
+    "updatedAt": "2026-03-02T11:57:00.000Z",
     "rotatedFromId": "EXAMPLEKEY000001",
     "version": 1
   },
@@ -8828,14 +8886,14 @@ Location: /v1/organizations/org_acme/api-keys/EXAMPLEKEY000002
       "invoices:read"
     ],
     "hint": "x9Kq",
-    "createdAt": "2026-03-02T11:56:00.000Z",
+    "createdAt": "2026-03-02T11:58:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
     },
-    "updatedAt": "2026-03-02T11:57:00.000Z",
-    "expiresAt": "2026-03-02T11:58:00.000Z",
-    "lastUsedAt": "2026-03-02T11:59:00.000Z",
+    "updatedAt": "2026-03-02T11:59:00.000Z",
+    "expiresAt": "2026-03-02T12:00:00.000Z",
+    "lastUsedAt": "2026-03-02T12:01:00.000Z",
     "version": 3
   }
 }
@@ -8930,19 +8988,19 @@ ETag: "4"
     "invoices:read"
   ],
   "hint": "x9Kq",
-  "createdAt": "2026-03-02T12:00:00.000Z",
+  "createdAt": "2026-03-02T12:02:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "updatedAt": "2026-03-02T12:01:00.000Z",
-  "expiresAt": "2026-03-02T12:02:00.000Z",
-  "revokedAt": "2026-03-02T12:03:00.000Z",
+  "updatedAt": "2026-03-02T12:03:00.000Z",
+  "expiresAt": "2026-03-02T12:04:00.000Z",
+  "revokedAt": "2026-03-02T12:05:00.000Z",
   "revokedBy": {
     "provider": "main",
     "subject": "owner"
   },
-  "lastUsedAt": "2026-03-02T12:04:00.000Z",
+  "lastUsedAt": "2026-03-02T12:06:00.000Z",
   "version": 4
 }
 ```
@@ -9128,7 +9186,7 @@ HTTP/1.1 201 Created
   "id": "evt_inv_1001",
   "type": "invoice.paid",
   "organizationId": "org_acme",
-  "createdAt": "2026-03-02T12:05:00.000Z"
+  "createdAt": "2026-03-02T12:07:00.000Z"
 }
 ```
 
@@ -9285,8 +9343,8 @@ HTTP/1.1 200 OK
       ],
       "status": "enabled",
       "consecutiveFailures": 0,
-      "createdAt": "2026-03-02T12:06:00.000Z",
-      "updatedAt": "2026-03-02T12:07:00.000Z",
+      "createdAt": "2026-03-02T12:08:00.000Z",
+      "updatedAt": "2026-03-02T12:09:00.000Z",
       "createdBy": {
         "provider": "main",
         "subject": "owner"
@@ -9408,8 +9466,8 @@ Location: /v1/organizations/org_acme/webhook-endpoints/whe_EXAMPLEENDPT01
     ],
     "status": "enabled",
     "consecutiveFailures": 0,
-    "createdAt": "2026-03-02T12:08:00.000Z",
-    "updatedAt": "2026-03-02T12:09:00.000Z",
+    "createdAt": "2026-03-02T12:10:00.000Z",
+    "updatedAt": "2026-03-02T12:11:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
@@ -9587,8 +9645,8 @@ ETag: "1"
   ],
   "status": "enabled",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T12:10:00.000Z",
-  "updatedAt": "2026-03-02T12:11:00.000Z",
+  "createdAt": "2026-03-02T12:12:00.000Z",
+  "updatedAt": "2026-03-02T12:13:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -9703,8 +9761,8 @@ ETag: "2"
   ],
   "status": "enabled",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T12:12:00.000Z",
-  "updatedAt": "2026-03-02T12:13:00.000Z",
+  "createdAt": "2026-03-02T12:14:00.000Z",
+  "updatedAt": "2026-03-02T12:15:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -9804,10 +9862,10 @@ ETag: "3"
   ],
   "status": "disabled",
   "disabledReason": "disabled by the organization",
-  "disabledAt": "2026-03-02T12:14:00.000Z",
+  "disabledAt": "2026-03-02T12:16:00.000Z",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T12:15:00.000Z",
-  "updatedAt": "2026-03-02T12:16:00.000Z",
+  "createdAt": "2026-03-02T12:17:00.000Z",
+  "updatedAt": "2026-03-02T12:18:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -9907,8 +9965,8 @@ ETag: "4"
   ],
   "status": "enabled",
   "consecutiveFailures": 0,
-  "createdAt": "2026-03-02T12:17:00.000Z",
-  "updatedAt": "2026-03-02T12:18:00.000Z",
+  "createdAt": "2026-03-02T12:19:00.000Z",
+  "updatedAt": "2026-03-02T12:20:00.000Z",
   "createdBy": {
     "provider": "main",
     "subject": "owner"
@@ -10020,8 +10078,8 @@ ETag: "5"
     ],
     "status": "enabled",
     "consecutiveFailures": 0,
-    "createdAt": "2026-03-02T12:19:00.000Z",
-    "updatedAt": "2026-03-02T12:20:00.000Z",
+    "createdAt": "2026-03-02T12:21:00.000Z",
+    "updatedAt": "2026-03-02T12:22:00.000Z",
     "createdBy": {
       "provider": "main",
       "subject": "owner"
@@ -10183,8 +10241,8 @@ HTTP/1.1 201 Created
   "eventType": "webhook.test",
   "status": "pending",
   "attempts": 0,
-  "createdAt": "2026-03-02T12:21:00.000Z",
-  "availableAt": "2026-03-02T12:22:00.000Z"
+  "createdAt": "2026-03-02T12:23:00.000Z",
+  "availableAt": "2026-03-02T12:24:00.000Z"
 }
 ```
 
@@ -10284,8 +10342,8 @@ HTTP/1.1 200 OK
       "eventType": "webhook.test",
       "status": "pending",
       "attempts": 0,
-      "createdAt": "2026-03-02T12:23:00.000Z",
-      "availableAt": "2026-03-02T12:24:00.000Z"
+      "createdAt": "2026-03-02T12:25:00.000Z",
+      "availableAt": "2026-03-02T12:26:00.000Z"
     }
   ],
   "nextCursor": null
@@ -10449,7 +10507,7 @@ HTTP/1.1 200 OK
 {
   "items": [
     {
-      "id": "00000000-0000-4000-8000-000000000017",
+      "id": "00000000-0000-4000-8000-000000000018",
       "key": "platform_admin",
       "name": "Platform Administrator",
       "description": "Full control of the platform. Held by the people who administer the whole project, never by organization roles.",
@@ -10457,8 +10515,8 @@ HTTP/1.1 200 OK
         "platform.*"
       ],
       "isSystem": true,
-      "createdAt": "2026-03-02T12:25:00.000Z",
-      "updatedAt": "2026-03-02T12:26:00.000Z",
+      "createdAt": "2026-03-02T12:27:00.000Z",
+      "updatedAt": "2026-03-02T12:28:00.000Z",
       "version": 1
     }
   ],
@@ -10588,7 +10646,7 @@ HTTP/1.1 201 Created
 ETag: "1"
 
 {
-  "id": "00000000-0000-4000-8000-000000000018",
+  "id": "00000000-0000-4000-8000-000000000019",
   "key": "support",
   "name": "Support",
   "permissions": [
@@ -10596,8 +10654,8 @@ ETag: "1"
     "platform.support.grant"
   ],
   "isSystem": false,
-  "createdAt": "2026-03-02T12:27:00.000Z",
-  "updatedAt": "2026-03-02T12:28:00.000Z",
+  "createdAt": "2026-03-02T12:29:00.000Z",
+  "updatedAt": "2026-03-02T12:30:00.000Z",
   "version": 1
 }
 ```
@@ -10657,7 +10715,7 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: Edit it**
 
 ```bash
-curl -X PATCH "https://uniora.example.com/v1/platform/roles/00000000-0000-4000-8000-000000000018" \
+curl -X PATCH "https://uniora.example.com/v1/platform/roles/00000000-0000-4000-8000-000000000019" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'If-Match: "1"' \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>' \
@@ -10671,7 +10729,7 @@ curl -X PATCH "https://uniora.example.com/v1/platform/roles/00000000-0000-4000-8
 ```ts
 const result = await uniora.platformRoles.update(
   {
-    roleId: "00000000-0000-4000-8000-000000000018",
+    roleId: "00000000-0000-4000-8000-000000000019",
     name: "Support desk",
     description: "Looks into customer problems",
   },
@@ -10684,7 +10742,7 @@ HTTP/1.1 200 OK
 ETag: "2"
 
 {
-  "id": "00000000-0000-4000-8000-000000000018",
+  "id": "00000000-0000-4000-8000-000000000019",
   "key": "support",
   "name": "Support desk",
   "description": "Looks into customer problems",
@@ -10693,8 +10751,8 @@ ETag: "2"
     "platform.support.grant"
   ],
   "isSystem": false,
-  "createdAt": "2026-03-02T12:29:00.000Z",
-  "updatedAt": "2026-03-02T12:30:00.000Z",
+  "createdAt": "2026-03-02T12:31:00.000Z",
+  "updatedAt": "2026-03-02T12:32:00.000Z",
   "version": 2
 }
 ```
@@ -10739,14 +10797,14 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: Delete a role nobody holds**
 
 ```bash
-curl -X DELETE "https://uniora.example.com/v1/platform/roles/00000000-0000-4000-8000-000000000018" \
+curl -X DELETE "https://uniora.example.com/v1/platform/roles/00000000-0000-4000-8000-000000000019" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>'
 ```
 
 ```ts
 const result = await uniora.platformRoles.delete(
-  { roleId: "00000000-0000-4000-8000-000000000018" },
+  { roleId: "00000000-0000-4000-8000-000000000019" },
   { operatorToken: operatorToken },
 );
 ```
@@ -10833,17 +10891,17 @@ HTTP/1.1 200 OK
 {
   "items": [
     {
-      "id": "00000000-0000-4000-8000-000000000019",
+      "id": "00000000-0000-4000-8000-000000000020",
       "identity": {
         "provider": "staff",
         "subject": "root"
       },
       "status": "active",
       "roleIds": [
-        "00000000-0000-4000-8000-000000000017"
+        "00000000-0000-4000-8000-000000000018"
       ],
-      "createdAt": "2026-03-02T12:31:00.000Z",
-      "updatedAt": "2026-03-02T12:32:00.000Z",
+      "createdAt": "2026-03-02T12:33:00.000Z",
+      "updatedAt": "2026-03-02T12:34:00.000Z",
       "addedBy": {
         "provider": "staff",
         "subject": "root"
@@ -10923,14 +10981,14 @@ curl -X POST "https://uniora.example.com/v1/platform/members" \
   -d '{
     "subject": "sam",
     "roleIds": [
-      "00000000-0000-4000-8000-000000000018"
+      "00000000-0000-4000-8000-000000000019"
     ]
   }'
 ```
 
 ```ts
 const result = await uniora.platformMembers.add(
-  { subject: "sam", roleIds: ["00000000-0000-4000-8000-000000000018"] },
+  { subject: "sam", roleIds: ["00000000-0000-4000-8000-000000000019"] },
   { operatorToken: operatorToken },
 );
 ```
@@ -10940,17 +10998,17 @@ HTTP/1.1 201 Created
 ETag: "1"
 
 {
-  "id": "00000000-0000-4000-8000-000000000020",
+  "id": "00000000-0000-4000-8000-000000000021",
   "identity": {
     "provider": "staff",
     "subject": "sam"
   },
   "status": "active",
   "roleIds": [
-    "00000000-0000-4000-8000-000000000018"
+    "00000000-0000-4000-8000-000000000019"
   ],
-  "createdAt": "2026-03-02T12:33:00.000Z",
-  "updatedAt": "2026-03-02T12:34:00.000Z",
+  "createdAt": "2026-03-02T12:35:00.000Z",
+  "updatedAt": "2026-03-02T12:36:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
@@ -11020,7 +11078,7 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: Suspend them**
 
 ```bash
-curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000020/suspend" \
+curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000021/suspend" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'If-Match: "1"' \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>' \
@@ -11032,7 +11090,7 @@ curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-
 
 ```ts
 const result = await uniora.platformMembers.suspend(
-  { memberId: "00000000-0000-4000-8000-000000000020", reason: "on leave" },
+  { memberId: "00000000-0000-4000-8000-000000000021", reason: "on leave" },
   { operatorToken: operatorToken, ifMatch: 1 },
 );
 ```
@@ -11042,23 +11100,23 @@ HTTP/1.1 200 OK
 ETag: "2"
 
 {
-  "id": "00000000-0000-4000-8000-000000000020",
+  "id": "00000000-0000-4000-8000-000000000021",
   "identity": {
     "provider": "staff",
     "subject": "sam"
   },
   "status": "suspended",
   "roleIds": [
-    "00000000-0000-4000-8000-000000000018"
+    "00000000-0000-4000-8000-000000000019"
   ],
-  "createdAt": "2026-03-02T12:35:00.000Z",
-  "updatedAt": "2026-03-02T12:36:00.000Z",
+  "createdAt": "2026-03-02T12:37:00.000Z",
+  "updatedAt": "2026-03-02T12:38:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:37:00.000Z",
+    "at": "2026-03-02T12:39:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -11072,7 +11130,7 @@ ETag: "2"
 **Example: Nobody suspends themselves**
 
 ```bash
-curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000019/suspend" \
+curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000020/suspend" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>' \
   -H "Content-Type: application/json" \
@@ -11081,7 +11139,7 @@ curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-
 
 ```ts
 await uniora.platformMembers.suspend(
-  { memberId: "00000000-0000-4000-8000-000000000019" },
+  { memberId: "00000000-0000-4000-8000-000000000020" },
   { operatorToken: operatorToken },
 );
 ```
@@ -11157,14 +11215,14 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: Lift it**
 
 ```bash
-curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000020/reactivate" \
+curl -X POST "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000021/reactivate" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>'
 ```
 
 ```ts
 const result = await uniora.platformMembers.reactivate(
-  { memberId: "00000000-0000-4000-8000-000000000020" },
+  { memberId: "00000000-0000-4000-8000-000000000021" },
   { operatorToken: operatorToken },
 );
 ```
@@ -11174,23 +11232,23 @@ HTTP/1.1 200 OK
 ETag: "3"
 
 {
-  "id": "00000000-0000-4000-8000-000000000020",
+  "id": "00000000-0000-4000-8000-000000000021",
   "identity": {
     "provider": "staff",
     "subject": "sam"
   },
   "status": "active",
   "roleIds": [
-    "00000000-0000-4000-8000-000000000018"
+    "00000000-0000-4000-8000-000000000019"
   ],
-  "createdAt": "2026-03-02T12:38:00.000Z",
-  "updatedAt": "2026-03-02T12:39:00.000Z",
+  "createdAt": "2026-03-02T12:40:00.000Z",
+  "updatedAt": "2026-03-02T12:41:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:40:00.000Z",
+    "at": "2026-03-02T12:42:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -11240,14 +11298,14 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: Remove a person from the platform staff**
 
 ```bash
-curl -X DELETE "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000020" \
+curl -X DELETE "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000021" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>'
 ```
 
 ```ts
 const result = await uniora.platformMembers.remove(
-  { memberId: "00000000-0000-4000-8000-000000000020" },
+  { memberId: "00000000-0000-4000-8000-000000000021" },
   { operatorToken: operatorToken },
 );
 ```
@@ -11321,7 +11379,7 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: Give it back**
 
 ```bash
-curl -X PUT "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000020/roles/00000000-0000-4000-8000-000000000018" \
+curl -X PUT "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000021/roles/00000000-0000-4000-8000-000000000019" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>'
 ```
@@ -11329,8 +11387,8 @@ curl -X PUT "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8
 ```ts
 const result = await uniora.platformMembers.assignRole(
   {
-    memberId: "00000000-0000-4000-8000-000000000020",
-    roleId: "00000000-0000-4000-8000-000000000018",
+    memberId: "00000000-0000-4000-8000-000000000021",
+    roleId: "00000000-0000-4000-8000-000000000019",
   },
   { operatorToken: operatorToken },
 );
@@ -11341,23 +11399,23 @@ HTTP/1.1 200 OK
 ETag: "5"
 
 {
-  "id": "00000000-0000-4000-8000-000000000020",
+  "id": "00000000-0000-4000-8000-000000000021",
   "identity": {
     "provider": "staff",
     "subject": "sam"
   },
   "status": "active",
   "roleIds": [
-    "00000000-0000-4000-8000-000000000018"
+    "00000000-0000-4000-8000-000000000019"
   ],
-  "createdAt": "2026-03-02T12:41:00.000Z",
-  "updatedAt": "2026-03-02T12:42:00.000Z",
+  "createdAt": "2026-03-02T12:43:00.000Z",
+  "updatedAt": "2026-03-02T12:44:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:43:00.000Z",
+    "at": "2026-03-02T12:45:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -11429,7 +11487,7 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: Take the role away**
 
 ```bash
-curl -X DELETE "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000020/roles/00000000-0000-4000-8000-000000000018" \
+curl -X DELETE "https://uniora.example.com/v1/platform/members/00000000-0000-4000-8000-000000000021/roles/00000000-0000-4000-8000-000000000019" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>'
 ```
@@ -11437,8 +11495,8 @@ curl -X DELETE "https://uniora.example.com/v1/platform/members/00000000-0000-400
 ```ts
 const result = await uniora.platformMembers.unassignRole(
   {
-    memberId: "00000000-0000-4000-8000-000000000020",
-    roleId: "00000000-0000-4000-8000-000000000018",
+    memberId: "00000000-0000-4000-8000-000000000021",
+    roleId: "00000000-0000-4000-8000-000000000019",
   },
   { operatorToken: operatorToken },
 );
@@ -11449,21 +11507,21 @@ HTTP/1.1 200 OK
 ETag: "4"
 
 {
-  "id": "00000000-0000-4000-8000-000000000020",
+  "id": "00000000-0000-4000-8000-000000000021",
   "identity": {
     "provider": "staff",
     "subject": "sam"
   },
   "status": "active",
   "roleIds": [],
-  "createdAt": "2026-03-02T12:44:00.000Z",
-  "updatedAt": "2026-03-02T12:45:00.000Z",
+  "createdAt": "2026-03-02T12:46:00.000Z",
+  "updatedAt": "2026-03-02T12:47:00.000Z",
   "addedBy": {
     "provider": "staff",
     "subject": "root"
   },
   "statusChange": {
-    "at": "2026-03-02T12:46:00.000Z",
+    "at": "2026-03-02T12:48:00.000Z",
     "by": {
       "provider": "staff",
       "subject": "root"
@@ -11542,7 +11600,7 @@ HTTP/1.1 200 OK
       "slug": "acme",
       "name": "Acme",
       "status": "active",
-      "createdAt": "2026-03-02T12:47:00.000Z",
+      "createdAt": "2026-03-02T12:49:00.000Z",
       "version": 1
     }
   ],
@@ -11625,7 +11683,7 @@ HTTP/1.1 200 OK
   "slug": "acme",
   "name": "Acme",
   "status": "suspended",
-  "createdAt": "2026-03-02T12:48:00.000Z",
+  "createdAt": "2026-03-02T12:50:00.000Z",
   "version": 2
 }
 ```
@@ -11657,7 +11715,7 @@ HTTP/1.1 200 OK
   "slug": "acme",
   "name": "Acme",
   "status": "active",
-  "createdAt": "2026-03-02T12:49:00.000Z",
+  "createdAt": "2026-03-02T12:51:00.000Z",
   "version": 3
 }
 ```
@@ -11799,8 +11857,8 @@ HTTP/1.1 200 OK
   },
   "reason": "Trial ended, never converted",
   "audit": "retain",
-  "createdAt": "2026-03-02T12:50:00.000Z",
-  "deletedAt": "2026-03-02T12:51:00.000Z",
+  "createdAt": "2026-03-02T12:52:00.000Z",
+  "deletedAt": "2026-03-02T12:53:00.000Z",
   "removed": {
     "members": 1,
     "invitations": 0,
@@ -11883,7 +11941,7 @@ curl -X POST "https://uniora.example.com/v1/platform/support-grants" \
       "reports.read"
     ],
     "reason": "Ticket 4821: reports do not load",
-    "expiresAt": "2026-03-02T12:52:00.000Z"
+    "expiresAt": "2026-03-02T12:54:00.000Z"
   }'
 ```
 
@@ -11893,7 +11951,7 @@ const result = await uniora.platformSupport.grant(
     organizationId: "org_acme",
     permissions: ["reports.read"],
     reason: "Ticket 4821: reports do not load",
-    expiresAt: "2026-03-02T12:53:00.000Z",
+    expiresAt: "2026-03-02T12:55:00.000Z",
   },
   { operatorToken: operatorToken },
 );
@@ -11903,7 +11961,7 @@ const result = await uniora.platformSupport.grant(
 HTTP/1.1 201 Created
 
 {
-  "id": "00000000-0000-4000-8000-000000000021",
+  "id": "00000000-0000-4000-8000-000000000022",
   "organizationId": "org_acme",
   "operator": {
     "provider": "staff",
@@ -11917,8 +11975,8 @@ HTTP/1.1 201 Created
   "permissions": [
     "reports.read"
   ],
-  "createdAt": "2026-03-02T12:54:00.000Z",
-  "expiresAt": "2026-03-02T12:55:00.000Z"
+  "createdAt": "2026-03-02T12:56:00.000Z",
+  "expiresAt": "2026-03-02T12:57:00.000Z"
 }
 ```
 
@@ -11976,14 +12034,14 @@ A platform call speaks for the operator in `Uniora-Actor-Token`: their own token
 **Example: End it now**
 
 ```bash
-curl -X POST "https://uniora.example.com/v1/platform/support-grants/00000000-0000-4000-8000-000000000021/revoke" \
+curl -X POST "https://uniora.example.com/v1/platform/support-grants/00000000-0000-4000-8000-000000000022/revoke" \
   -H "Authorization: Bearer $UNIORA_API_KEY" \
   -H 'Uniora-Actor-Token: <the operator'\''s token from your staff identity provider>'
 ```
 
 ```ts
 const result = await uniora.platformSupport.revoke(
-  { grantId: "00000000-0000-4000-8000-000000000021" },
+  { grantId: "00000000-0000-4000-8000-000000000022" },
   { operatorToken: operatorToken },
 );
 ```
@@ -11992,7 +12050,7 @@ const result = await uniora.platformSupport.revoke(
 HTTP/1.1 200 OK
 
 {
-  "id": "00000000-0000-4000-8000-000000000021",
+  "id": "00000000-0000-4000-8000-000000000022",
   "organizationId": "org_acme",
   "operator": {
     "provider": "staff",
@@ -12006,9 +12064,9 @@ HTTP/1.1 200 OK
   "permissions": [
     "reports.read"
   ],
-  "createdAt": "2026-03-02T12:56:00.000Z",
-  "expiresAt": "2026-03-02T12:57:00.000Z",
-  "revokedAt": "2026-03-02T12:58:00.000Z",
+  "createdAt": "2026-03-02T12:58:00.000Z",
+  "expiresAt": "2026-03-02T12:59:00.000Z",
+  "revokedAt": "2026-03-02T13:00:00.000Z",
   "revokedBy": {
     "provider": "staff",
     "subject": "root"
@@ -12079,7 +12137,7 @@ HTTP/1.1 200 OK
 {
   "items": [
     {
-      "id": "00000000-0000-4000-8000-000000000022",
+      "id": "00000000-0000-4000-8000-000000000023",
       "organizationId": "org_acme",
       "actor": {
         "provider": "main",
@@ -12099,10 +12157,10 @@ HTTP/1.1 200 OK
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T12:59:00.000Z"
+      "createdAt": "2026-03-02T13:01:00.000Z"
     },
     {
-      "id": "00000000-0000-4000-8000-000000000023",
+      "id": "00000000-0000-4000-8000-000000000024",
       "organizationId": "org_acme",
       "actor": {
         "provider": "main",
@@ -12123,10 +12181,10 @@ HTTP/1.1 200 OK
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T13:00:00.000Z"
+      "createdAt": "2026-03-02T13:02:00.000Z"
     },
     {
-      "id": "00000000-0000-4000-8000-000000000024",
+      "id": "00000000-0000-4000-8000-000000000025",
       "organizationId": "org_acme",
       "actor": {
         "provider": "main",
@@ -12146,10 +12204,10 @@ HTTP/1.1 200 OK
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T13:01:00.000Z"
+      "createdAt": "2026-03-02T13:03:00.000Z"
     },
     {
-      "id": "00000000-0000-4000-8000-000000000025",
+      "id": "00000000-0000-4000-8000-000000000026",
       "organizationId": "org_acme",
       "actor": {
         "provider": "main",
@@ -12169,7 +12227,7 @@ HTTP/1.1 200 OK
           "actorMode": "verified"
         }
       },
-      "createdAt": "2026-03-02T13:02:00.000Z"
+      "createdAt": "2026-03-02T13:04:00.000Z"
     }
   ],
   "nextCursor": "EXAMPLE_OPAQUE_CURSOR"

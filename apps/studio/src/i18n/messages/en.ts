@@ -388,6 +388,7 @@ export const en = {
   "invitations.mail.failed": "E-mail failed",
   "invitations.mail.pending": "Not sent",
   "invitations.resend": "Send again",
+  "invitations.resendNew": "Send a new invitation to the same address with the same roles",
   "invitations.resendAria": "Send the invitation to {email} again",
   "invitations.created": "Invitation created",
   "invitations.resent": "Invitation issued again",

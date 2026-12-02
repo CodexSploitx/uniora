@@ -7,6 +7,7 @@ import {
   createInvitationService,
   createMemoryStorage,
   createOrganizationWithOwner,
+  InvitationError,
   MembershipError,
   runAccessCommand,
 } from "../index.js";
@@ -93,5 +94,11 @@ describe("accessErrorToHttp", () => {
     expect(accessErrorToHttp(new MembershipError("m", "membership_version_conflict"))?.status).toBe(409);
     expect(accessErrorToHttp(new MembershipError("m", "last_owner"))?.status).toBe(409);
     expect(accessErrorToHttp(new Error("boom"))).toBeNull();
+  });
+
+  it("tells an administrator why an accepted invitation can't be sent again, but keeps everything else about invitations generic", () => {
+    expect(accessErrorToHttp(new InvitationError("It was accepted.", "already_accepted"))).toEqual({ status: 409, body: { error: "already_accepted", message: "It was accepted." } });
+    expect(accessErrorToHttp(new InvitationError("x", "duplicate_pending"))?.status).toBe(409);
+    expect(accessErrorToHttp(new InvitationError("x", "revoked"))).toMatchObject({ status: 400, body: { error: "invalid_invitation" } });
   });
 });

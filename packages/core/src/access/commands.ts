@@ -258,6 +258,8 @@ export function accessErrorToHttp(error: unknown): AccessHttpError | null {
         return { status: 500, body: { error: "internal_error", message: "Something went wrong." } };
     }
   }
+  // An administrator who sends an accepted invitation again is told why (the public accept routes keep the generic answer).
+  if (error instanceof InvitationError && error.reason === "already_accepted") return { status: 409, body: { error: "already_accepted", message: error.message } };
   if (error instanceof InvitationError) return invitationErrorToHttp(error);
   if (error instanceof MembershipError || error instanceof RoleError) {
     const code = error.code;

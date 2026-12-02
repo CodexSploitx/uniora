@@ -126,7 +126,7 @@ export function InvitationsTab({ organizationId, invitations, nextHref, readOnly
                   <TableCell className="text-sm text-muted-foreground">{formatDate(invitation.expiresAt, locale)}</TableCell>
                   {!readOnly && (
                     <TableCell className="text-right">
-                      {invitation.status === "pending" && (
+                      {(invitation.status === "pending" || (inviteConfigured && (invitation.status === "revoked" || invitation.status === "expired"))) && (
                         <div className="flex justify-end gap-1">
                           {inviteConfigured && (
                             <Button
@@ -134,7 +134,7 @@ export function InvitationsTab({ organizationId, invitations, nextHref, readOnly
                               size="icon-sm"
                               disabled={pending}
                               aria-label={t("invitations.resendAria", { email: invitation.email })}
-                              title={t("invitations.resend")}
+                              title={invitation.status === "pending" ? t("invitations.resend") : t("invitations.resendNew")}
                               onClick={() =>
                                 run(() => resendInvitation({ organizationId, invitationId: invitation.id }), {
                                   success: t("invitations.resent"),
@@ -146,20 +146,22 @@ export function InvitationsTab({ organizationId, invitations, nextHref, readOnly
                               <IconRefresh />
                             </Button>
                           )}
-                          <ConfirmDialog
-                            trigger={
-                              <Button variant="ghost" size="icon-sm" disabled={pending} aria-label={t("invitations.revokeAria", { email: invitation.email })}>
-                                <IconX />
-                              </Button>
-                            }
-                            title={t("invitations.revokeTitle")}
-                            description={t("invitations.revokeDescription", { email: invitation.email })}
-                            confirmLabel={t("invitations.revokeConfirm")}
-                            pending={pending}
-                            onConfirm={() =>
-                              run(() => revokeInvitation({ organizationId, invitationId: invitation.id }), { success: t("invitations.revoked") })
-                            }
-                          />
+                          {invitation.status === "pending" && (
+                            <ConfirmDialog
+                              trigger={
+                                <Button variant="ghost" size="icon-sm" disabled={pending} aria-label={t("invitations.revokeAria", { email: invitation.email })}>
+                                  <IconX />
+                                </Button>
+                              }
+                              title={t("invitations.revokeTitle")}
+                              description={t("invitations.revokeDescription", { email: invitation.email })}
+                              confirmLabel={t("invitations.revokeConfirm")}
+                              pending={pending}
+                              onConfirm={() =>
+                                run(() => revokeInvitation({ organizationId, invitationId: invitation.id }), { success: t("invitations.revoked") })
+                              }
+                            />
+                          )}
                         </div>
                       )}
                     </TableCell>

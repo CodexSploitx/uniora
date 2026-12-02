@@ -7075,7 +7075,7 @@
           "Invitations"
         ],
         "summary": "Send an invitation again",
-        "description": "Issues a NEW link (the old one stops working), extends the expiry and sends again. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).",
+        "description": "Issues a NEW link and sends again. A pending invitation keeps its id: its old link stops working and the expiry is extended. A revoked or expired invitation is left as it is (its link never works again) and a NEW invitation is created for the same address, roles and teams, with the caller as the inviter, so the answer carries a different `invitation.id`; it goes through every check of creating one (permission, reach over the roles, hourly limits, `already_member`, `duplicate_pending`, roles and teams that still exist). An accepted invitation answers `409 invitation_already_accepted`. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).",
         "security": [
           {
             "ApiKey": []
@@ -7218,7 +7218,7 @@
             }
           },
           "400": {
-            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `invalid_json`, `invalid_request`.",
+            "description": "Bad Request. `code` is one of: `actor_required`, `identity_provider_required`, `identity_provider_reserved`, `invalid_json`, `invalid_request`, `invitation_bad_request`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7245,7 +7245,7 @@
             }
           },
           "403": {
-            "description": "Forbidden. `code` is one of: `access_escalation`, `access_owner_protected`, `access_self_change`, `access_target_stronger`, `actor_token_required`, `forbidden`.",
+            "description": "Forbidden. `code` is one of: `access_escalation`, `access_owner_protected`, `access_self_change`, `access_target_stronger`, `actor_token_required`, `forbidden`, `invitation_teams_forbidden`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7256,6 +7256,16 @@
           },
           "404": {
             "description": "Not Found. `code` is one of: `invitation_not_found`, `organization_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. `code` is one of: `invitation_already_accepted`, `invitation_already_member`, `invitation_duplicate_pending`.",
             "content": {
               "application/problem+json": {
                 "schema": {

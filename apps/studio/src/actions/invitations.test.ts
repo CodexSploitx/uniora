@@ -99,6 +99,15 @@ describe("resendInvitation and revokeInvitation", () => {
     );
   });
 
+  it("shows the refusal to resend an accepted invitation verbatim, and returns the new link of a revoked one", async () => {
+    const refusal = new InvitationError("This invitation was already accepted: the person is a member, so there is nothing to send again.", "already_accepted");
+    setup.value = { service: fakeService({ resend: vi.fn(async () => Promise.reject(refusal)) }), mail: "no-smtp" };
+    expect(await resendInvitation({ organizationId: "org-1", invitationId: "inv-9" })).toEqual({ ok: false, error: refusal.message });
+    // A revoked invitation comes back as a new one: the link on screen is the new invitation's.
+    setup.value = { service: fakeService(), mail: "no-smtp" };
+    expect(await resendInvitation({ organizationId: "org-1", invitationId: "inv-revoked" })).toMatchObject({ ok: true, data: { acceptUrl: "https://app.test/invite/new" } });
+  });
+
   it("revoke calls the service with the same scoping", async () => {
     const service = setup.value.service as InvitationService;
     expect(await revokeInvitation({ organizationId: "org-1", invitationId: "inv-9" })).toEqual({ ok: true });

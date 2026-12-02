@@ -94,14 +94,24 @@ export const invitationRoutes = [
     method: "POST",
     path: "/v1/organizations/:organizationId/invitations/:invitationId/resend",
     summary: "Send an invitation again",
-    description: `Issues a NEW link (the old one stops working), extends the expiry and sends again.${DELEGATED_NOTE}`,
+    description: `Issues a NEW link and sends again. A pending invitation keeps its id: its old link stops working and the expiry is extended. A revoked or expired invitation is left as it is (its link never works again) and a NEW invitation is created for the same address, roles and teams, with the caller as the inviter, so the answer carries a different \`invitation.id\`; it goes through every check of creating one (permission, reach over the roles, hourly limits, \`already_member\`, \`duplicate_pending\`, roles and teams that still exist). An accepted invitation answers \`409 invitation_already_accepted\`.${DELEGATED_NOTE}`,
     scope: "invitations:write",
     delegated: true,
     params: invitationParams,
     body: s.object({ locale: s.optional(s.string({ min: 2, max: 35 })), ttlMs: s.optional(s.int({ min: 1, max: 30 * 24 * 3600 * 1000 })) }),
     response: InviteOut,
     organization: ({ params }) => params.organizationId,
-    errors: [...COMMON, "invitation_not_found", "invitation_rate_limited", "invitation_cooldown"],
+    errors: [
+      ...COMMON,
+      "invitation_not_found",
+      "invitation_already_accepted",
+      "invitation_already_member",
+      "invitation_duplicate_pending",
+      "invitation_rate_limited",
+      "invitation_cooldown",
+      "invitation_teams_forbidden",
+      "invitation_bad_request",
+    ],
     async handler(ctx, { params, body }) {
       requireInvitations(ctx);
       return (await runAccess(ctx, "resendInvitation", params.organizationId, { invitationId: params.invitationId, ...body })) as never;

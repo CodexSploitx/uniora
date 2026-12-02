@@ -55,6 +55,7 @@ await invitations.revoke({ organizationId, invitationId: invitation.id, actor })
 - E-mails are normalized (trimmed, lower-cased) and validated. A second pending invitation to the same address in the same organization is refused (`invitation_duplicate_pending`).
 - **A mail failure never fails `invite()`.** The outcome is stored on the invitation (`invitation.delivery`) and recorded in the audit log as `invitation.delivery_failed`; call `resend` to try again.
 - `resend` and `revoke` treat another organization's invitation as missing.
+- **`resend` works on every invitation that is not accepted** (see [Sending an invitation again](#sending-an-invitation-again)).
 - Hitting a rate limit raises `invitation_rate_limited` (or `invitation_cooldown` for a quick resend).
 - List them for a screen with `storage.invitations.search(organizationId, { status?, query?, limit?, after? })`: `query` is a case-insensitive part of the invited e-mail (`%` and `_` are matched literally), newest first with a keyset cursor. `storage.invitations.count(organizationId, { status?, query? })` returns the total for the same filters, for a "42 invitations" header or page count.
 - **Already a member?** UNIORA stores no e-mail on memberships, so it can't know on its own. Give the service a lookup and `invite()` refuses an address that belongs to a member with `invitation_already_member` (HTTP 409 through `invitationErrorToHttp`), instead of leaving the discovery for accept time:
@@ -83,6 +84,36 @@ await invitations.revoke({ organizationId, invitationId: invitation.id, actor })
   ```
 
   The same key with the same request (e-mail, roles, `ttlMs`) returns the existing invitation with `replayed: true`; the same key with a different request fails with `invitation_idempotency_conflict` (HTTP 409 `idempotency_conflict`). Keys are scoped to the organization, are 1 to 128 characters of letters, digits and `._:-`, and live as long as the invitation. Without a key nothing changes.
+
+
+## Sending an invitation again
+
+`resend` is the answer to "that link never arrived", "she let it expire" and "I revoked it by mistake". What it does depends on the state of the invitation:
+
+| State of the invitation | What `resend` does | `invitation.id` in the result |
+| --- | --- | --- |
+| **Pending** (even if its time already ran out and nobody marked it) | New token and new expiry on the same invitation; the old link stops working. Subject to the cooldown (`invitation_cooldown`, 60 s by default). | The same one |
+| **Revoked** or **expired** | The old invitation stays exactly as it was (its link never works again, and the history stays true). A **new** invitation is created for the same address, roles and teams, with whoever resends it as the inviter, and it is delivered. | **A new one** |
+| **Accepted** | Nothing is sent: the person is already a member. `invitation_already_accepted` (409). | - |
+
+Because the revoked or expired case is a new invitation, it goes through **every check of `invite`**, not a shortcut:
+
+- the caller needs `members.invite` and must hold every permission of the roles being offered (with the access rules on), now, not when the first one was made;
+- the hourly limits count it like any other new invitation (`invitation_rate_limited`), so "revoke and resend" can't be used to flood an address;
+- an address that became a member in the meantime is refused (`invitation_already_member`, when the service has `findIdentitiesByEmail`);
+- if the address already has another pending invitation in the organization, it is refused (`invitation_duplicate_pending`), never a second live link;
+- a role that was deleted since, or a team that is archived or deleted, fails with `invitation_bad_request` and sends nothing: invite again with the roles you want today.
+
+```ts
+await invitations.revoke({ organizationId, invitationId: invitation.id, actor });
+
+// Later: the person asks for it again. A NEW invitation comes back.
+const again = await invitations.resend({ organizationId, invitationId: invitation.id, actor }, { ttlMs: 24 * 3600_000, locale: "es" });
+again.invitation.id !== invitation.id;   // true: keep this id, the old one is final
+again.acceptUrl;                          // the new link, shown once, like any other
+```
+
+The audit log records `invitation.created` and `invitation.resent` for the new invitation, and `invitation.resent` carries `replaces` (the id of the old one) and `previousStatus` (`revoked` or `expired`). The old invitation keeps its own `invitation.revoked` entry. Nothing in the audit log holds a token or a link. Over HTTP it is the same call as before, `POST /v1/organizations/:organizationId/invitations/:invitationId/resend` (see [the server API](server-api.md)), Studio shows the *Send again* button on revoked and expired invitations too, and the Express and Next `resendInvitation` command behaves the same. Nothing to migrate: it needs no new column or table, so every storage (memory, SQLite, PostgreSQL, your own) already supports it.
 
 ## Preview and accept
 

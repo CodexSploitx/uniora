@@ -283,7 +283,7 @@ const { acceptUrl, delivery } = await invitations.invite({
 const { membership } = await invitations.accept({ token, identity, verifiedEmail: user.email }); // provider-verified e-mail only
 ```
 
-Delivery never fails the request: transient SMTP errors are retried with jittered backoff and each attempt has a timeout; the outcome is recorded on the invitation and a failed one can be `resend`-ed (which issues a new link and invalidates the old one). The Owner role can't be granted by invitation. Without a sender the invitation is still created and the link is returned for you to deliver. `resend` and `revoke` take `{ organizationId, invitationId, actor }` and treat another organization's invitation as missing; `accept` needs a provider-verified address (`toVerifiedEmail` in each identity adapter).
+Delivery never fails the request: transient SMTP errors are retried with jittered backoff and each attempt has a timeout; the outcome is recorded on the invitation and a failed one can be `resend`-ed (which issues a new link and invalidates the old one; a revoked or expired invitation can be sent again too, as a new invitation for the same address and roles). The Owner role can't be granted by invitation. Without a sender the invitation is still created and the link is returned for you to deliver. `resend` and `revoke` take `{ organizationId, invitationId, actor }` and treat another organization's invitation as missing; `accept` needs a provider-verified address (`toVerifiedEmail` in each identity adapter).
 
 The two public pages of the flow come ready-made. In Express (`@uniora/express`):
 
