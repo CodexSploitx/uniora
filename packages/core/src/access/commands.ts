@@ -3,6 +3,7 @@ import { MembershipError } from "../membership/repository.js";
 import { RoleError } from "../role/repository.js";
 import { InvitationError } from "../invitation/repository.js";
 import { invitationErrorToHttp } from "../invitation/http.js";
+import { SeatError } from "../seats/service.js";
 import type { InvitationService } from "../invitation/service.js";
 import { AccessError } from "./errors.js";
 import type { AccessAdminService } from "./service.js";
@@ -260,7 +261,7 @@ export function accessErrorToHttp(error: unknown): AccessHttpError | null {
   }
   // An administrator who sends an accepted invitation again is told why (the public accept routes keep the generic answer).
   if (error instanceof InvitationError && error.reason === "already_accepted") return { status: 409, body: { error: "already_accepted", message: error.message } };
-  if (error instanceof InvitationError) return invitationErrorToHttp(error);
+  if (error instanceof InvitationError || error instanceof SeatError) return invitationErrorToHttp(error);
   if (error instanceof MembershipError || error instanceof RoleError) {
     const code = error.code;
     if (NOT_FOUND.has(code)) return { status: 404, body: { error: code, message: error.message } };

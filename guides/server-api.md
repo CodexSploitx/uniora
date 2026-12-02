@@ -50,7 +50,7 @@ Errors are `application/problem+json` (RFC 9457):
 | 422 | `idempotency_key_reused` | The key was used for a different request. |
 | 429 | `rate_limited` | Too many requests, per key or per source after failed authentications. `Retry-After` says when. |
 | 500 | `internal_error` | A bug or a failure of the server. Nothing was exposed; quote the `requestId`. |
-| 501 | `actor_token_unsupported`, `invitations_not_configured`, `integrations_not_configured`, `organization_webhooks_not_configured` | Not available in this deployment (no identity provider configured, or no invitations, or no integrations, or no webhooks for organizations). |
+| 501 | `actor_token_unsupported`, `invitations_not_configured`, `seats_not_configured`, `integrations_not_configured`, `organization_webhooks_not_configured` | Not available in this deployment (no identity provider configured, or no invitations, or no seat counting, or no integrations, or no webhooks for organizations). |
 | 503 | `overloaded`, `timeout`, `unavailable`, `read_only`, `actor_token_unavailable` | The server cannot take this now. `Retry-After` when it knows. |
 
 ## Scopes
@@ -148,6 +148,7 @@ Errors are `application/problem+json` (RFC 9457):
   - [`POST /v1/organizations/:organizationId/invitations`](#invitations-create): Invite someone by e-mail
   - [`POST /v1/organizations/:organizationId/invitations/:invitationId/resend`](#invitations-resend): Send an invitation again
   - [`DELETE /v1/organizations/:organizationId/invitations/:invitationId`](#invitations-revoke): Revoke an invitation
+  - [`GET /v1/organizations/:organizationId/seats`](#invitations-seats): How many seats an organization has, and how many are taken
   - [`POST /v1/invitations/preview`](#invitations-preview): What an accept page may show before sign-in
   - [`POST /v1/invitations/accept`](#invitations-accept): Accept an invitation as the person who just signed in
 - **Integrations**
@@ -7361,7 +7362,7 @@ Invite people, and the accept flow your server relays.
 
 **Invite someone by e-mail** · operation `invitations.create`
 
-Creates the invitation and, if the server has a sender, e-mails the link. The Owner role can never be offered. Send an `Idempotency-Key` to make a retry safe: the same key with the same request creates and sends nothing and answers `replayed: true`; the same key with a different request is `invitation_idempotency_conflict`. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).
+Creates the invitation and, if the server has a sender, e-mails the link. The Owner role can never be offered. When the server counts seats (`invitations.seats`), an organization with no free seat answers `409 seats_exceeded` and nothing is created or sent. Send an `Idempotency-Key` to make a retry safe: the same key with the same request creates and sends nothing and answers `replayed: true`; the same key with a different request is `invitation_idempotency_conflict`. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).
 
 - **Scope:** `invitations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
 - **Kind:** delegated (speaks for an end user)
@@ -7433,6 +7434,7 @@ Delegated calls also say who they speak for, in one of two ways: `Uniora-Actor-T
 - `409` `invitation_already_member`
 - `409` `invitation_duplicate_pending`
 - `409` `invitation_idempotency_conflict`
+- `409` `seats_exceeded`
 - `429` `invitation_rate_limited`
 - `501` `actor_token_unsupported`
 - `501` `invitations_not_configured`
@@ -7560,7 +7562,7 @@ HTTP/1.1 201 Created
 
 **Send an invitation again** · operation `invitations.resend`
 
-Issues a NEW link and sends again. A pending invitation keeps its id: its old link stops working and the expiry is extended. A revoked or expired invitation is left as it is (its link never works again) and a NEW invitation is created for the same address, roles and teams, with the caller as the inviter, so the answer carries a different `invitation.id`; it goes through every check of creating one (permission, reach over the roles, hourly limits, `already_member`, `duplicate_pending`, roles and teams that still exist). An accepted invitation answers `409 invitation_already_accepted`. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).
+Issues a NEW link and sends again. A pending invitation keeps its id: its old link stops working and the expiry is extended. A revoked or expired invitation is left as it is (its link never works again) and a NEW invitation is created for the same address, roles and teams, with the caller as the inviter, so the answer carries a different `invitation.id`; it goes through every check of creating one (permission, reach over the roles, hourly limits, `already_member`, `duplicate_pending`, roles and teams that still exist, and a free seat when the server counts seats: `409 seats_exceeded`). A `pending` invitation that is already past its expiry takes a seat again when it is sent again, so it asks for one too. An accepted invitation answers `409 invitation_already_accepted`. A delegated call: it speaks for the end user in the `Uniora-Actor-Subject` header, needs the `actor:assert` scope as well, and succeeds only if that user may invite with those roles (`members.invite` and every permission of every role offered).
 
 - **Scope:** `invitations:write` and `actor:verified` (with a token) or `actor:assert` (asserted)
 - **Kind:** delegated (speaks for an end user)
@@ -7629,6 +7631,7 @@ Delegated calls also say who they speak for, in one of two ways: `Uniora-Actor-T
 - `409` `invitation_already_accepted`
 - `409` `invitation_already_member`
 - `409` `invitation_duplicate_pending`
+- `409` `seats_exceeded`
 - `429` `invitation_cooldown`
 - `429` `invitation_rate_limited`
 - `501` `actor_token_unsupported`
@@ -7844,6 +7847,71 @@ HTTP/1.1 200 OK
     "attempts": 0,
     "sends": 0
   }
+}
+```
+
+### `GET /v1/organizations/:organizationId/seats`  <a id="invitations-seats"></a>
+
+**How many seats an organization has, and how many are taken** · operation `invitations.seats`
+
+Seats are counted, never stored: the memberships of the organization plus the invitations that can still be accepted (pending and not expired), against the limit of the entitlement the server was configured with (`invitations.seats`: an override for this organization, or the entitlement's default). Revoking an invitation, letting one expire or removing a member frees its seat by itself. Use it to show "3 of 5 seats" or to disable an invite button; the invitation routes decide for real, in the same transaction as the write. Without `invitations.seats` in the server configuration it answers `501 seats_not_configured`.
+
+- **Scope:** `organizations:read`
+- **Kind:** application (your backend asks as itself)
+- **Changes data:** no
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string (1–200 chars) | yes | (in the path) The organization. |
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `organizationId` | string (≤ 200 chars) |  |
+| `entitlement` | string (≤ 63 chars) | The key of the entitlement whose limit is the number of seats (`invitations.seats.entitlement` in the server configuration). |
+| `limit` | integer (0–…) or `null` | How many seats the organization has. `null` is unlimited. |
+| `source` | `override` \| `default` | Whether the limit is this organization's own or the entitlement's default. |
+| `members` | integer (0–…) | Memberships of the organization, whatever their status: a blocked or suspended member still holds a seat. |
+| `invitations` | integer (0–…) | Invitations that can still be accepted: pending and not expired. |
+| `used` | integer (0–…) | `members + invitations`. |
+| `remaining` | integer (0–…) or `null` | `limit - used`, at least 0. `null` when unlimited. |
+| `full` | boolean | No seat is free. An unlimited organization is never full. |
+| `capped` | boolean | The counts stopped at a bound instead of reading every row (the limit plus one, or 100 000 when unlimited), so they are at least that many. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `403` `forbidden`
+- `404` `organization_not_found`
+- `501` `seats_not_configured`
+
+**Example: How many seats Acme has, and how many are taken**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/organizations/org_acme/seats" \
+  -H "Authorization: Bearer $UNIORA_API_KEY"
+```
+
+```ts
+const result = await uniora.invitations.seats({ organizationId: "org_acme" });
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "organizationId": "org_acme",
+  "entitlement": "seats",
+  "limit": 25,
+  "source": "override",
+  "members": 4,
+  "invitations": 0,
+  "used": 4,
+  "remaining": 21,
+  "full": false,
+  "capped": false
 }
 ```
 

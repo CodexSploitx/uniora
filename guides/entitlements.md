@@ -26,4 +26,16 @@ await storage.entitlements.release(organizationId, "seats");
 - **Audit**: `define`, `undefine`, `setLimit` and `clearLimit` are recorded by `createAuditedStorage` (`entitlement.defined`, `entitlement.removed`, `entitlement.limit_changed`, `entitlement.limit_cleared`); `consume` and `release` are not, they are far too frequent.
 - **Not a gate by itself**: UNIORA doesn't block anything on its own; `consume` tells you, and you return the error you want. For "is this feature on at all?" keep using features.
 
+## Seats: count them, don't consume them
+
+`seats` is the textbook gauge, and the obvious way to run it, `consume` when someone joins and `release` when they leave, has a flaw: every path
+that adds or removes a person has to remember to call it (an invitation that is revoked, one that **expires without anyone touching it**, a
+member removed from Studio or deleted by a script), and a missed call leaves a seat taken forever or lets the organization pass its limit.
+
+So seats are **counted** instead: the memberships of the organization plus the invitations that can still be accepted, read in the same
+transaction as the write. The entitlement keeps only the **limit** (`define`, `setLimit`, `defaultLimit`, as above); you tie the
+invitation service to it with `createInvitationService({ storage, acceptUrl, seats: { entitlement: "seats" } })`, and members you add yourself
+go through `createSeatService(...).withSeats(...)`. See [Seats in the invitations guide](invitations.md#seats-this-plan-has-5-people).
+Keep `consume`/`release` for quantities that really are a counter (reports per month, API calls).
+
 Postgres migration `0027`, SQLite `0012`. Usage rows are small (one per organization, entitlement and window); delete the old ones with your own housekeeping job if you use `daily` for years.

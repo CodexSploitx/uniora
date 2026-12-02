@@ -109,6 +109,18 @@ The code is `invitation_` plus the reason (`InvitationError.reason`):
 | `invitation_teams_forbidden` | 403 `teams_forbidden` | `invite({ teamIds })` offered a team the inviter may not add people to (`teams.members.add`). |
 | `invitation_bad_request` | 400 `bad_request` | Invalid e-mail, no roles, the Owner role, a role of another organization, a team that is missing, archived or of another organization. |
 
+### Seats
+
+`SeatError` (`createSeatService`, and `createInvitationService` with `seats`). It carries `limit` and `used` when the code is `seats_exceeded`.
+
+| Code | HTTP | Meaning |
+| --- | --- | --- |
+| `seats_exceeded` | 409 `seats_exceeded` (the HTTP server: `409 seats_exceeded`; Express and Next commands via `accessErrorToHttp`) | No seat is free: the invitation (or `withSeats` work) was refused and nothing was created. Also when you `resend` a revoked, expired or lapsed invitation. |
+| `seats_entitlement_unknown` | 500 `internal_error` | The entitlement named in `seats` was never defined (`storage.entitlements.define`). A mistake in your setup, never the caller's, so it is not translated into a refusal. |
+| `seats_invalid` | 400 | `withSeats` was asked for a number of seats that is not a whole number from 1 to 100 000. |
+
+On the HTTP server, `GET /v1/organizations/:organizationId/seats` answers `501 seats_not_configured` when `invitations.seats` is not set.
+
 ### Audit log
 
 `audit_actor_required`, `audit_action_invalid`, `audit_prune_invalid` (cut-off in the future, invalid date, or less than 30 days of retention).

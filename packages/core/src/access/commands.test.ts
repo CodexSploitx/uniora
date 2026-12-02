@@ -10,6 +10,7 @@ import {
   InvitationError,
   MembershipError,
   runAccessCommand,
+  SeatError,
 } from "../index.js";
 
 const owner = { provider: "p", subject: "owner" };
@@ -94,6 +95,9 @@ describe("accessErrorToHttp", () => {
     expect(accessErrorToHttp(new MembershipError("m", "membership_version_conflict"))?.status).toBe(409);
     expect(accessErrorToHttp(new MembershipError("m", "last_owner"))?.status).toBe(409);
     expect(accessErrorToHttp(new Error("boom"))).toBeNull();
+    // No free seat is a conflict a screen can explain; a missing entitlement is the host's wiring mistake, so it propagates.
+    expect(accessErrorToHttp(new SeatError("full", "seats_exceeded", 3, 3))).toEqual({ status: 409, body: { error: "seats_exceeded", message: "full" } });
+    expect(accessErrorToHttp(new SeatError("undefined", "seats_entitlement_unknown"))).toBeNull();
   });
 
   it("tells an administrator why an accepted invitation can't be sent again, but keeps everything else about invitations generic", () => {

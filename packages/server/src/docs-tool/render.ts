@@ -216,6 +216,8 @@ const STATUS_OF: Readonly<Record<string, number>> = {
   actor_token_unavailable: 503,
   actor_mismatch: 400,
   invitations_not_configured: 501,
+  seats_not_configured: 501,
+  seats_exceeded: 409,
   integrations_not_configured: 501,
   organization_webhooks_not_configured: 501,
   platform_not_configured: 501,
@@ -349,7 +351,7 @@ Errors are \`application/problem+json\` (RFC 9457):
 | 422 | \`idempotency_key_reused\` | The key was used for a different request. |
 | 429 | \`rate_limited\` | Too many requests, per key or per source after failed authentications. \`Retry-After\` says when. |
 | 500 | \`internal_error\` | A bug or a failure of the server. Nothing was exposed; quote the \`requestId\`. |
-| 501 | \`actor_token_unsupported\`, \`invitations_not_configured\`, \`integrations_not_configured\`, \`organization_webhooks_not_configured\` | Not available in this deployment (no identity provider configured, or no invitations, or no integrations, or no webhooks for organizations). |
+| 501 | \`actor_token_unsupported\`, \`invitations_not_configured\`, \`seats_not_configured\`, \`integrations_not_configured\`, \`organization_webhooks_not_configured\` | Not available in this deployment (no identity provider configured, or no invitations, or no seat counting, or no integrations, or no webhooks for organizations). |
 | 503 | \`overloaded\`, \`timeout\`, \`unavailable\`, \`read_only\`, \`actor_token_unavailable\` | The server cannot take this now. \`Retry-After\` when it knows. |
 
 ## Scopes

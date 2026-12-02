@@ -217,6 +217,8 @@ export type { AccessActor, AccessAdminService, AccessAdminServiceOptions, Create
 export type { AccessCommand, AccessCommandContext, AccessHttpError, AccessServices } from "./access/commands.js";
 export { ACCESS_COMMANDS, accessErrorToHttp, isAccessCommand, runAccessCommand } from "./access/commands.js";
 export { invitationErrorToHttp } from "./invitation/http.js";
+export type { SeatErrorCode, SeatService, SeatServiceOptions, SeatsOptions, SeatUsage, TakeSeatsOptions } from "./seats/service.js";
+export { SeatError, UNLIMITED_SEAT_COUNT_CAP, createSeatService, seatLockKey } from "./seats/service.js";
 export { generateInvitationToken, hashInvitationToken, INVITATION_TOKEN_PREFIX } from "./invitation/token.js";
 
 export type { UnioraStorage, UnioraTransaction } from "./storage/types.js";

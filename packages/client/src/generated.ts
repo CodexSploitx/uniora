@@ -545,6 +545,32 @@ export interface Operations {
   };
     output: Invitation;
   };
+  /** How many seats an organization has, and how many are taken */
+  "invitations.seats": {
+    input: {
+    /** The organization. */
+    organizationId: string;
+  };
+    output: {
+      organizationId: string;
+      /** The key of the entitlement whose limit is the number of seats (`invitations.seats.entitlement` in the server configuration). */
+      entitlement: string;
+      limit: number | null;
+      /** Whether the limit is this organization's own or the entitlement's default. */
+      source: "override" | "default";
+      /** Memberships of the organization, whatever their status: a blocked or suspended member still holds a seat. */
+      members: number;
+      /** Invitations that can still be accepted: pending and not expired. */
+      invitations: number;
+      /** `members + invitations`. */
+      used: number;
+      remaining: number | null;
+      /** No seat is free. An unlimited organization is never full. */
+      full: boolean;
+      /** The counts stopped at a bound instead of reading every row (the limit plus one, or 100 000 when unlimited), so they are at least that many. */
+      capped: boolean;
+    };
+  };
   /** Give a member a role */
   "members.assignRole": {
     input: {
@@ -2608,6 +2634,22 @@ export const OPERATIONS = {
     actorToken: false,
     platform: false,
     safe: false,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "invitations.seats": {
+    method: "GET",
+    path: "/v1/organizations/:organizationId/seats",
+    pathParams: ["organizationId"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "organizations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
     ifMatch: false,
     idempotent: false,
     status: 200,

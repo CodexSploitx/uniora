@@ -610,6 +610,38 @@ so use the id in the answer from then on; it goes through every check of `create
 `409 invitation_duplicate_pending`, roles and teams that still exist: `400 invitation_bad_request`). An **accepted** invitation answers `409 invitation_already_accepted`.
 The old link never works again in any case. No migration and nothing to configure: update `@uniora/server` and its client. See [Sending an invitation again](invitations.md#sending-an-invitation-again).
 
+### Seats for invitations
+
+Turn on seat counting by naming the entitlement whose limit is the number of seats (see [Seats](invitations.md#seats-this-plan-has-5-people)):
+
+```ts
+// Once, with the embedded API or a script: what the limit is called, and what an organization gets by default.
+await storage.entitlements.define({ key: "seats", name: "Seats", defaultLimit: 5 });
+await storage.entitlements.setLimit("org_acme", "seats", 25); // from your billing; null = unlimited
+
+createUnioraServer({ …, invitations: { acceptUrl, sender, seats: { entitlement: "seats" } } });
+```
+
+In `uniora.config.mjs` it is the same option: `server: { invitations: { acceptUrl, seats: { entitlement: "seats" } } }`.
+
+- **`POST …/invitations`** and **`POST …/invitations/:invitationId/resend`** answer **`409 seats_exceeded`** when the organization has no free seat, and create and send nothing. A resend of a revoked or expired invitation creates a new one, so it asks for a seat too; so does a `pending` invitation that is already past its expiry. Branch on the `code`.
+- **`GET /v1/organizations/:organizationId/seats`** (scope `organizations:read`) shows what is taken, for an "invite" button or a "3 of 5 seats" label: `limit` (`null` is unlimited), `source` (`override` or `default`), `members`, `invitations` (those that can still be accepted: pending and not expired), `used`, `remaining`, `full` and `capped`. It is a reading: the invitation routes decide for real, in the same transaction as the write. `501 seats_not_configured` without `invitations.seats`.
+- **Revoking an invitation, letting one expire or removing a member frees its seat by itself**: nothing to call, and no job to run.
+- Members you add outside the invitation flow count too (they are memberships), but only `createSeatService(...).withSeats(...)` in the embedded API refuses them when full; this server has no route that adds a member without an invitation.
+
+```ts
+const seats = await uniora.invitations.seats({ organizationId: "org_acme" });
+// { limit: 25, source: "override", members: 4, invitations: 0, used: 4, remaining: 21, full: false, capped: false, entitlement: "seats", organizationId: "org_acme" }
+
+try {
+  await uniora.invitations.create({ organizationId: "org_acme", email: "new@example.com", roleIds: ["role_viewer"] }, { actor: { subject: "mgr" } });
+} catch (error) {
+  // error.code === "seats_exceeded"  → show "all seats are taken"
+}
+```
+
+To adopt it: update the packages, run `uniora migrate` (PostgreSQL `0053`, SQLite `0037`: one partial index), define the entitlement, add `seats` to `invitations`, and handle `seats_exceeded`. Nothing changes for a server without `seats`. Reference with executed example: [`invitations.seats`](server-api.md#invitations-seats).
+
 ### Errors, retries and idempotency
 
 Errors are `application/problem+json` with a stable `code` and **never** an internal message ([the list](server-api.md#errors)). Branch on

@@ -110,6 +110,9 @@ export async function seed(storage: UnioraStorage): Promise<void> {
   await storage.memberships.create({ id: "mem_mgr", organizationId: "org_acme", identity: { provider: "main", subject: "mgr" }, roleIds: ["role_manager"] });
   await storage.memberships.create({ id: "mem_ana", organizationId: "org_acme", identity: { provider: "main", subject: "ana" }, roleIds: ["role_viewer"] });
   await storage.memberships.create({ id: "mem_bob", organizationId: "org_acme", identity: { provider: "main", subject: "bob" } });
+  // The seats of an organization: Acme has room for 25 people (its own limit), any other organization follows the default (unlimited).
+  await storage.entitlements.define({ key: "seats", name: "Seats", defaultLimit: null });
+  await storage.entitlements.setLimit("org_acme", "seats", 25);
   await createOrganizationWithOwner(storage, {
     organizationId: "org_globex",
     organizationName: "Globex",
@@ -171,7 +174,7 @@ export async function startFixture(
   const server = createUnioraServer({
     ...(wrap ? wrap(backend) : { storage: backend.storage, credentials: backend.credentials }),
     defaultProvider: "main",
-    invitations: { acceptUrl: (token: string) => `https://app.test/invite/${token}`, includeAcceptUrl: true },
+    invitations: { acceptUrl: (token: string) => `https://app.test/invite/${token}`, includeAcceptUrl: true, seats: { entitlement: "seats" } },
     logger: createJsonLogger({ minLevel: "debug", write: (line) => void logs.push(JSON.parse(line) as LogEntry) }),
     ...resolved,
   });
