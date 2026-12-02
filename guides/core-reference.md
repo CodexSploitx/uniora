@@ -323,6 +323,7 @@ Key: lowercase alphanumerics separated by underscores, up to 63 characters.
 ## Entitlements, support grants, outbox
 
 Documented in their own guides: [entitlements](entitlements.md) (`storage.entitlements`: `define`, `setLimit`, `clearLimit`, `get`, `list`, `consume`, `release`),
+[seats](invitations.md#seats-this-plan-has-5-people) (`createSeatService`: `status`, `withSeats`; `SeatError`; `createInvitationService({ seats })`; `storage.invitations.count`/`search` with `usableAt`),
 [support grants](support-grants.md) (`storage.supportGrants`: `create`, `revoke`, `findById`, `search`, `count`, `activePermissions`) and
 [outbox](outbox.md) (`storage.outbox`, `dispatchOutbox`), [teams](teams.md) (`storage.teams`, `storage.teamMemberships`) and
 [integrations](integrations.md) (`IntegrationStorage`: the application's scope and event catalog and the API keys of each organization; `createIntegrationService`, `createOrganizationKeyAuthenticator`, `createOrganizationKeyLimiter`, `registerIntegrationPermissions`).

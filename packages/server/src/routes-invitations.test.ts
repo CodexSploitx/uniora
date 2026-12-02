@@ -138,3 +138,76 @@ describe.each(BACKENDS)("invitation routes over %s", (backend) => {
     }
   });
 });
+
+describe.each(BACKENDS)("seats over %s", (backend) => {
+  const invite = (call: Awaited<ReturnType<typeof start>>["call"], email: string) => call("POST", `${ORG}/invitations`, { actor: "mgr", body: { email, roleIds: ["role_viewer"] } });
+  const withLimit = (limit: number | null) => async (b: Parameters<Extract<NonNullable<Parameters<typeof startFixture>[1]>, Function>>[0]) => {
+    await b.storage.entitlements.setLimit("org_acme", "seats", limit);
+    return {};
+  };
+
+  it("shows what is taken, refuses an invitation when no seat is free and frees seats by itself", async () => {
+    // Acme holds four members (owner, manager, Ana and Bob): a limit of 6 leaves two seats.
+    const { call } = await start(backend, withLimit(6));
+    expect((await call("GET", `${ORG}/seats`)).body).toEqual({
+      organizationId: "org_acme",
+      entitlement: "seats",
+      limit: 6,
+      source: "override",
+      members: 4,
+      invitations: 0,
+      used: 4,
+      remaining: 2,
+      full: false,
+      capped: false,
+    });
+
+    const ana = await invite(call, "one@example.com");
+    expect(ana.status).toBe(201);
+    expect((await invite(call, "two@example.com")).status).toBe(201);
+    const refused = await invite(call, "three@example.com");
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe("seats_exceeded");
+    expect((await call("GET", `${ORG}/seats`)).body).toMatchObject({ invitations: 2, used: 6, remaining: 0, full: true });
+
+    // Sending a revoked invitation again creates a new one, which needs a seat; revoking frees the seat.
+    await call("DELETE", `${ORG}/invitations/${ana.body.invitation.id}`, { actor: "mgr" });
+    expect((await call("GET", `${ORG}/seats`)).body).toMatchObject({ invitations: 1, remaining: 1, full: false });
+    expect((await invite(call, "three@example.com")).status).toBe(201);
+    const again = await call("POST", `${ORG}/invitations/${ana.body.invitation.id}/resend`, { actor: "mgr", body: {} });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe("seats_exceeded");
+
+    // Removing a member frees the seat as well.
+    expect((await call("DELETE", `${ORG}/members/mem_bob`, { actor: "mgr" })).status).toBe(200);
+    expect((await call("POST", `${ORG}/invitations/${ana.body.invitation.id}/resend`, { actor: "mgr", body: {} })).status).toBe(200);
+  });
+
+  it("never counts an unlimited organization as full, and answers 404 / 403 / 401 like every read", async () => {
+    const { f, call } = await start(backend);
+    expect((await call("GET", "/v1/organizations/org_globex/seats")).body).toMatchObject({ limit: null, source: "default", members: 1, remaining: null, full: false });
+    expect((await call("GET", "/v1/organizations/org_ghost/seats")).body.code).toBe("organization_not_found");
+    const limited = (await f.issue({ organizations: ["org_globex"] })).token;
+    expect((await call("GET", `${ORG}/seats`, { token: limited })).body.code).toBe("organization_not_found");
+    const noScope = (await f.issue({ scopes: ["invitations:write"] })).token;
+    expect((await call("GET", `${ORG}/seats`, { token: noScope })).status).toBe(403);
+    expect((await f.call("GET", `${ORG}/seats`, { token: null })).status).toBe(401);
+  });
+
+  it("answers 501 when the server does not count seats, and still invites", async () => {
+    const { call } = await start(backend, { invitations: { acceptUrl: (t: string) => `https://app.test/invite/${t}`, includeAcceptUrl: true } });
+    const response = await call("GET", `${ORG}/seats`);
+    expect(response.status).toBe(501);
+    expect(response.body.code).toBe("seats_not_configured");
+    expect((await invite(call, "free@example.com")).status).toBe(201);
+  });
+
+  it("answers 500, never a refusal in the caller's name, when the entitlement the server counts with was never defined", async () => {
+    const { call } = await start(backend, async (b) => {
+      await b.storage.entitlements.undefine("seats");
+      return {};
+    });
+    expect((await invite(call, "a@example.com")).status).toBe(500);
+    expect((await call("GET", `${ORG}/seats`)).status).toBe(500);
+  });
+});

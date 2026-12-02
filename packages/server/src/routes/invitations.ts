@@ -1,3 +1,4 @@
+import { createSeatService } from "@uniora/core";
 import { ApiError, errors } from "../errors.js";
 import { defineRoute } from "../route.js";
 import { s } from "../schema.js";
@@ -45,6 +46,19 @@ const InviteOut = s.object({
   replayed: s.optional(s.bool({ description: "`true` when the `Idempotency-Key` was already used for this same request: nothing new was made or sent." })),
 });
 
+const SeatsOut = s.object({
+  organizationId: s.string({ max: 200 }),
+  entitlement: s.string({ max: 63, description: "The key of the entitlement whose limit is the number of seats (`invitations.seats.entitlement` in the server configuration)." }),
+  limit: s.nullable(s.int({ min: 0, max: Number.MAX_SAFE_INTEGER, description: "How many seats the organization has. `null` is unlimited." })),
+  source: s.enum(["override", "default"] as const, { description: "Whether the limit is this organization's own or the entitlement's default." }),
+  members: s.int({ min: 0, max: Number.MAX_SAFE_INTEGER, description: "Memberships of the organization, whatever their status: a blocked or suspended member still holds a seat." }),
+  invitations: s.int({ min: 0, max: Number.MAX_SAFE_INTEGER, description: "Invitations that can still be accepted: pending and not expired." }),
+  used: s.int({ min: 0, max: Number.MAX_SAFE_INTEGER, description: "`members + invitations`." }),
+  remaining: s.nullable(s.int({ min: 0, max: Number.MAX_SAFE_INTEGER, description: "`limit - used`, at least 0. `null` when unlimited." })),
+  full: s.bool({ description: "No seat is free. An unlimited organization is never full." }),
+  capped: s.bool({ description: "The counts stopped at a bound instead of reading every row (the limit plus one, or 100 000 when unlimited), so they are at least that many." }),
+});
+
 const RULES = ["access_self_change", "access_escalation", "access_target_stronger", "access_owner_protected"] as const;
 const COMMON = [
   "actor_required",
@@ -66,7 +80,7 @@ export const invitationRoutes = [
     method: "POST",
     path: "/v1/organizations/:organizationId/invitations",
     summary: "Invite someone by e-mail",
-    description: `Creates the invitation and, if the server has a sender, e-mails the link. The Owner role can never be offered. Send an \`Idempotency-Key\` to make a retry safe: the same key with the same request creates and sends nothing and answers \`replayed: true\`; the same key with a different request is \`invitation_idempotency_conflict\`.${DELEGATED_NOTE}`,
+    description: `Creates the invitation and, if the server has a sender, e-mails the link. The Owner role can never be offered. When the server counts seats (\`invitations.seats\`), an organization with no free seat answers \`409 seats_exceeded\` and nothing is created or sent. Send an \`Idempotency-Key\` to make a retry safe: the same key with the same request creates and sends nothing and answers \`replayed: true\`; the same key with a different request is \`invitation_idempotency_conflict\`.${DELEGATED_NOTE}`,
     idempotent: true,
     scope: "invitations:write",
     delegated: true,
@@ -82,7 +96,7 @@ export const invitationRoutes = [
     }),
     response: InviteOut,
     organization: ({ params }) => params.organizationId,
-    errors: [...COMMON, "invitation_already_member", "invitation_duplicate_pending", "invitation_idempotency_conflict", "invitation_rate_limited", "invitation_teams_forbidden", "invitation_bad_request"],
+    errors: [...COMMON, "invitation_already_member", "invitation_duplicate_pending", "invitation_idempotency_conflict", "invitation_rate_limited", "invitation_teams_forbidden", "invitation_bad_request", "seats_exceeded"],
     async handler(ctx, { params, body }) {
       requireInvitations(ctx);
       return (await runAccess(ctx, "inviteMember", params.organizationId, { ...body, ...(ctx.idempotencyKey !== undefined ? { idempotencyKey: ctx.idempotencyKey } : {}) })) as never;
@@ -94,7 +108,7 @@ export const invitationRoutes = [
     method: "POST",
     path: "/v1/organizations/:organizationId/invitations/:invitationId/resend",
     summary: "Send an invitation again",
-    description: `Issues a NEW link and sends again. A pending invitation keeps its id: its old link stops working and the expiry is extended. A revoked or expired invitation is left as it is (its link never works again) and a NEW invitation is created for the same address, roles and teams, with the caller as the inviter, so the answer carries a different \`invitation.id\`; it goes through every check of creating one (permission, reach over the roles, hourly limits, \`already_member\`, \`duplicate_pending\`, roles and teams that still exist). An accepted invitation answers \`409 invitation_already_accepted\`.${DELEGATED_NOTE}`,
+    description: `Issues a NEW link and sends again. A pending invitation keeps its id: its old link stops working and the expiry is extended. A revoked or expired invitation is left as it is (its link never works again) and a NEW invitation is created for the same address, roles and teams, with the caller as the inviter, so the answer carries a different \`invitation.id\`; it goes through every check of creating one (permission, reach over the roles, hourly limits, \`already_member\`, \`duplicate_pending\`, roles and teams that still exist, and a free seat when the server counts seats: \`409 seats_exceeded\`). A \`pending\` invitation that is already past its expiry takes a seat again when it is sent again, so it asks for one too. An accepted invitation answers \`409 invitation_already_accepted\`.${DELEGATED_NOTE}`,
     scope: "invitations:write",
     delegated: true,
     params: invitationParams,
@@ -111,6 +125,7 @@ export const invitationRoutes = [
       "invitation_cooldown",
       "invitation_teams_forbidden",
       "invitation_bad_request",
+      "seats_exceeded",
     ],
     async handler(ctx, { params, body }) {
       requireInvitations(ctx);
@@ -133,6 +148,26 @@ export const invitationRoutes = [
     async handler(ctx, { params }) {
       requireInvitations(ctx);
       return (await runAccess(ctx, "revokeInvitation", params.organizationId, { invitationId: params.invitationId })) as never;
+    },
+  }),
+
+  defineRoute({
+    id: "invitations.seats",
+    method: "GET",
+    path: "/v1/organizations/:organizationId/seats",
+    summary: "How many seats an organization has, and how many are taken",
+    description:
+      "Seats are counted, never stored: the memberships of the organization plus the invitations that can still be accepted (pending and not expired), against the limit of the entitlement the server was configured with (`invitations.seats`: an override for this organization, or the entitlement's default). Revoking an invitation, letting one expire or removing a member frees its seat by itself. Use it to show \"3 of 5 seats\" or to disable an invite button; the invitation routes decide for real, in the same transaction as the write. Without `invitations.seats` in the server configuration it answers `501 seats_not_configured`.",
+    scope: "organizations:read",
+    params: orgParams,
+    response: SeatsOut,
+    organization: ({ params }) => params.organizationId,
+    errors: ["forbidden", "organization_not_found", "seats_not_configured"],
+    async handler(ctx, { params }) {
+      const entitlement = ctx.config.invitations?.seats?.entitlement;
+      if (entitlement === undefined) throw errors.notImplemented("seats_not_configured");
+      if (!(await ctx.config.storage.organizations.findById(params.organizationId))) throw errors.notFound("organization_not_found");
+      return (await createSeatService({ storage: ctx.config.storage, entitlement, now: ctx.config.now }).status(params.organizationId)) as never;
     },
   }),
 

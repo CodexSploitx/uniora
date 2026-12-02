@@ -182,6 +182,7 @@ export const STEPS: readonly Step[] = [
   step("policies.delete", "Delete a draft", (c) => ({ organizationId: ORG, policyId: c.last("policies.create").id }), 200, as("mgr")),
 
   // Invitations
+  step("invitations.seats", "How many seats Acme has, and how many are taken", { organizationId: ORG }),
   step("invitations.create", "Invite someone by e-mail", { organizationId: ORG, email: "New.Person@example.com", roleIds: ["role_viewer"] }, 201, { ...as("mgr"), idempotencyKey: "invite-new-person" }),
   step("invitations.preview", "What the accept page may show before sign-in", (c) => ({ token: String(c.last("invitations.create").acceptUrl).split("/").at(-1)! })),
   step("invitations.accept", "The person signs up and accepts", (c) => ({ token: String(c.last("invitations.create").acceptUrl).split("/").at(-1)!, identity: { subject: "newbie-1" }, verifiedEmail: "new.person@example.com" })),

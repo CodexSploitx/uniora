@@ -55,7 +55,7 @@ import { assertAuditInput, assertPruneCutoff } from "../audit-log/repository.js"
 import type { IdentityLink } from "../identity-link/types.js";
 import type { IdentityLinkRepository, LinkIdentityInput } from "../identity-link/repository.js";
 import { IdentityLinkError } from "../identity-link/repository.js";
-import type { Invitation } from "../invitation/types.js";
+import { isInvitationUsable, type Invitation } from "../invitation/types.js";
 import type {
   CreateInvitationInput,
   InvitationRepository,
@@ -118,10 +118,11 @@ function identityKey(identity: Identity): string {
 function matchesInvitationFilter(
   invitation: Invitation,
   organizationId: string,
-  options?: Pick<SearchInvitationsOptions, "status" | "query">,
+  options?: Pick<SearchInvitationsOptions, "status" | "query" | "usableAt">,
 ): boolean {
   if (invitation.organizationId !== organizationId) return false;
   if (options?.status && invitation.status !== options.status) return false;
+  if (options?.usableAt && !isInvitationUsable(invitation, options.usableAt)) return false;
   const query = options?.query?.trim().toLowerCase();
   return !query || invitation.email.toLowerCase().includes(query);
 }
@@ -162,6 +163,7 @@ export function createMemoryStorage(): UnioraStorage {
   });
   const identityLinksByFromKey = new Map<string, IdentityLink>();
   const invitations = new Map<string, Invitation>();
+  const memoryLocks = new Map<string, Promise<void>>();
   const invitationIdempotency = new Map<string, { key: string; hash: string }>();
   const invitationTokenHashes = new Map<string, string>(); // id -> token hash
 
@@ -1506,7 +1508,7 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
       }
       return null;
     },
-    async count(organizationId: string, options?: Pick<SearchInvitationsOptions, "status" | "query"> & { limit?: number }) {
+    async count(organizationId: string, options?: Pick<SearchInvitationsOptions, "status" | "query" | "usableAt"> & { limit?: number }) {
       const total = [...invitations.values()].filter((i) => matchesInvitationFilter(i, organizationId, options)).length;
       return options?.limit === undefined ? total : Math.min(total, options.limit);
     },
@@ -2412,26 +2414,47 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
     policies: policyRepository,
     profiles: profileRepository,
     async transaction<T>(callback: (tx: UnioraTransaction) => Promise<T>): Promise<T> {
-      // In-memory storage has no isolation to offer; adapters with a real
-      // database (e.g. Postgres) must run `callback` inside a DB transaction.
-      return callback({
-        organizations: organizationRepository,
-        organizationDeletions: organizationDeletionRepository,
-        memberships: membershipRepository,
-        roles: roleRepository,
-        permissions: permissionRepository,
-        features: featureRepository,
-        auditLogs: auditLogRepository,
-        identityLinks: identityLinkRepository,
-        invitations: invitationRepository,
-        outbox: outboxRepository,
-        entitlements: entitlementRepository,
-        supportGrants: supportGrantRepository,
-        teams: teamRepository,
-        teamMemberships: teamMembershipRepository,
-        policies: policyRepository,
-        profiles: profileRepository,
-      });
+      // In-memory storage has no isolation to offer (no rollback either); adapters with a real database (e.g. Postgres) must run
+      // `callback` inside a DB transaction. It does honour `tx.lock(key)`: callers that lock the same key run one after the other,
+      // as with a Postgres advisory lock, so a check-then-write guarded by it holds in tests too. A key is held until the callback ends.
+      const release: Array<() => void> = [];
+      const held = new Set<string>();
+      const lock = async (key: string): Promise<void> => {
+        if (held.has(key)) return;
+        held.add(key);
+        const previous = memoryLocks.get(key) ?? Promise.resolve();
+        let done!: () => void;
+        const tail = previous.then(() => new Promise<void>((resolve) => (done = resolve)));
+        memoryLocks.set(key, tail);
+        release.push(() => {
+          done();
+          if (memoryLocks.get(key) === tail) memoryLocks.delete(key);
+        });
+        await previous;
+      };
+      try {
+        return await callback({
+          organizations: organizationRepository,
+          organizationDeletions: organizationDeletionRepository,
+          memberships: membershipRepository,
+          roles: roleRepository,
+          permissions: permissionRepository,
+          features: featureRepository,
+          auditLogs: auditLogRepository,
+          identityLinks: identityLinkRepository,
+          invitations: invitationRepository,
+          outbox: outboxRepository,
+          entitlements: entitlementRepository,
+          supportGrants: supportGrantRepository,
+          teams: teamRepository,
+          teamMemberships: teamMembershipRepository,
+          policies: policyRepository,
+          profiles: profileRepository,
+          lock,
+        });
+      } finally {
+        for (const done of release) done();
+      }
     },
   };
 }

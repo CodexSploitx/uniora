@@ -83,6 +83,15 @@ function toInvitation(row: InvitationRow): Invitation {
   };
 }
 
+/**
+ * "Can still be accepted at this moment": a literal `status = 'pending'` plus the expiry, written only when asked for. Spelled as
+ * `(?n is null or (...))` the planner could not use `uniora_invitations_org_pending_expires_idx` (the partial index holds only the pending
+ * rows), and counting seats would read every invitation an organization ever made.
+ */
+function usableClause(usableAt: Date | undefined, placeholder: string): string {
+  return usableAt ? `and i.status = 'pending' and i.expires_at > ${placeholder}` : "";
+}
+
 export function createInvitationRepository(db: SqliteExecutor): InvitationRepository {
   async function byId(id: string): Promise<Invitation | null> {
     const result = await db.query<InvitationRow>(`select ${SELECT_COLUMNS} from uniora_invitations i where i.id = ?1`, [id]);
@@ -163,6 +172,7 @@ export function createInvitationRepository(db: SqliteExecutor): InvitationReposi
     },
 
     async search(organizationId: string, options?: SearchInvitationsOptions) {
+      const usable = usableClause(options?.usableAt, "?7");
       const candidates = await searchCandidates(db, "uniora_invitations_search", options?.query?.trim());
       const result = await db.query<InvitationRow>(
         `select ${SELECT_COLUMNS}
@@ -172,14 +182,16 @@ export function createInvitationRepository(db: SqliteExecutor): InvitationReposi
            and (?3 is null or (i.created_at, i.id) < (select created_at, id from uniora_invitations where id = ?3))
            and (?5 is null or uniora_ilike(i.email, ?5))
            and (?6 is null or i.rowid in (select value from json_each(?6)))
+           ${usable}
          order by i.created_at desc, i.id desc
          limit coalesce(?4, -1)`,
-        [organizationId, options?.status ?? null, options?.after ?? null, options?.limit ?? null, likeOrNull(options?.query), candidates],
+        [organizationId, options?.status ?? null, options?.after ?? null, options?.limit ?? null, likeOrNull(options?.query), candidates, ...(options?.usableAt ? [options.usableAt] : [])],
       );
       return result.rows.map(toInvitation);
     },
 
-    async count(organizationId: string, options?: Pick<SearchInvitationsOptions, "status" | "query"> & { limit?: number }) {
+    async count(organizationId: string, options?: Pick<SearchInvitationsOptions, "status" | "query" | "usableAt"> & { limit?: number }) {
+      const usable = usableClause(options?.usableAt, "?6");
       const candidates = await searchCandidates(db, "uniora_invitations_search", options?.query?.trim());
       const result = await db.query<{ count: number }>(
         `select count(*) as count
@@ -190,9 +202,10 @@ export function createInvitationRepository(db: SqliteExecutor): InvitationReposi
              and (?2 is null or i.status = ?2)
              and (?3 is null or uniora_ilike(i.email, ?3))
              and (?4 is null or i.rowid in (select value from json_each(?4)))
+             ${usable}
            limit coalesce(?5, -1)
          )`,
-        [organizationId, options?.status ?? null, likeOrNull(options?.query), candidates, options?.limit ?? null],
+        [organizationId, options?.status ?? null, likeOrNull(options?.query), candidates, options?.limit ?? null, ...(options?.usableAt ? [options.usableAt] : [])],
       );
       return Number(result.rows[0]!.count);
     },

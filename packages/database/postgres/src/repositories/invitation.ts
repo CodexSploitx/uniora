@@ -78,6 +78,15 @@ function toInvitation(row: InvitationRow): Invitation {
   };
 }
 
+/**
+ * "Can still be accepted at this moment": a literal `status = 'pending'` plus the expiry, written only when asked for. Spelled as
+ * `($n is null or (...))` the planner could not use `invitations_org_pending_expires_idx` (the partial index holds only the pending
+ * rows), and counting seats would read every invitation an organization ever made.
+ */
+function usableClause(usableAt: Date | undefined, placeholder: string): string {
+  return usableAt ? `and i.status = 'pending' and i.expires_at > ${placeholder}` : "";
+}
+
 export function createInvitationRepository(db: Queryable): InvitationRepository {
   async function byId(id: string): Promise<Invitation | null> {
     const result = await db.query<InvitationRow>(`select ${SELECT_COLUMNS} from uniora.invitations i where i.id = $1`, [id]);
@@ -158,6 +167,7 @@ export function createInvitationRepository(db: Queryable): InvitationRepository 
     },
 
     async search(organizationId: string, options?: SearchInvitationsOptions) {
+      const usable = usableClause(options?.usableAt, "$7");
       const candidates = await searchCandidates(db, "invitations", options?.query, organizationId);
       const result = await db.query<InvitationRow>(
         `select ${SELECT_COLUMNS}
@@ -167,14 +177,16 @@ export function createInvitationRepository(db: Queryable): InvitationRepository 
            and ($3::text is null or (i.created_at, i.id) < (select created_at, id from uniora.invitations where id = $3))
            and ($5::text is null or i.email ilike $5)
            and ($6::text[] is null or i.id = any($6))
+           ${usable}
          order by i.created_at desc, i.id desc
          limit $4`,
-        [organizationId, options?.status ?? null, options?.after ?? null, options?.limit ?? null, likeOrNull(options?.query), candidates],
+        [organizationId, options?.status ?? null, options?.after ?? null, options?.limit ?? null, likeOrNull(options?.query), candidates, ...(options?.usableAt ? [options.usableAt] : [])],
       );
       return result.rows.map(toInvitation);
     },
 
-    async count(organizationId: string, options?: Pick<SearchInvitationsOptions, "status" | "query"> & { limit?: number }) {
+    async count(organizationId: string, options?: Pick<SearchInvitationsOptions, "status" | "query" | "usableAt"> & { limit?: number }) {
+      const usable = usableClause(options?.usableAt, "$6");
       const candidates = await searchCandidates(db, "invitations", options?.query, organizationId);
       const result = await db.query<{ count: string }>(
         `select count(*)::text as count
@@ -185,9 +197,10 @@ export function createInvitationRepository(db: Queryable): InvitationRepository 
              and ($2::text is null or i.status = $2)
              and ($3::text is null or i.email ilike $3)
              and ($5::text[] is null or i.id = any($5))
+             ${usable}
            limit $4::integer
          ) matching`,
-        [organizationId, options?.status ?? null, likeOrNull(options?.query), options?.limit ?? null, candidates],
+        [organizationId, options?.status ?? null, likeOrNull(options?.query), options?.limit ?? null, candidates, ...(options?.usableAt ? [options.usableAt] : [])],
       );
       return Number(result.rows[0]!.count);
     },

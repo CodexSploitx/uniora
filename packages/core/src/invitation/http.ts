@@ -1,4 +1,5 @@
 import { AccessError } from "../access/errors.js";
+import { SeatError } from "../seats/service.js";
 import { InvitationError } from "./repository.js";
 
 /** An HTTP answer for a failed invitation operation, safe to send to whoever holds the link. */
@@ -21,6 +22,8 @@ export function invitationErrorToHttp(error: unknown): InvitationHttpError | nul
     if (error.code === "access_forbidden") return { status: 403, body: { error: "forbidden", message: "You are not allowed to do that." } };
     return { status: 403, body: { error: "forbidden", message: error.message } };
   }
+  // `createInvitationService({ seats })` found no free seat. (An entitlement that was never defined is a wiring mistake of the host: not answered here, it propagates.)
+  if (error instanceof SeatError && error.code === "seats_exceeded") return { status: 409, body: { error: "seats_exceeded", message: error.message } };
   if (!(error instanceof InvitationError)) return null;
   switch (error.reason) {
     case "rate_limited":

@@ -19,6 +19,9 @@ import { InvitationError } from "./repository.js";
 import { generateInvitationToken, hashInvitationToken, randomId } from "./token.js";
 import { isInvitationUsable, type Invitation } from "./types.js";
 import { sendWithRetry, type DeliveryRetryOptions, type InvitationSender } from "./delivery.js";
+import { assertValidEntitlementKey } from "../entitlement/repository.js";
+import { assertSeatRoom, seatLockKey } from "../seats/service.js";
+import type { SeatsOptions } from "../seats/service.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -82,6 +85,21 @@ export interface InvitationServiceOptions {
    * only shows on accept (`alreadyMember`).
    */
   findIdentitiesByEmail?: (email: string) => Promise<readonly Identity[]>;
+  /**
+   * Ties invitations to the organization's seats (opt-in; without it nothing changes). The limit is the entitlement's
+   * (`{ entitlement: "seats" }`, defined with `storage.entitlements.define`; an override per organization or its default). Seats
+   * are COUNTED, never stored: memberships plus invitations that can still be accepted (`pending` and not expired), read in the same
+   * transaction as the write and under the organization's seat lock. So:
+   *
+   * - `invite()`, and `resend()` of a revoked or expired invitation (which creates a new one), refuse with `seats_exceeded` (409)
+   *   when no seat is free, and create and send nothing;
+   * - `resend()` of an invitation that is `pending` but already past its expiry takes a seat again, so it asks the same;
+   * - revoking, an invitation expiring, accepting (it turns an invitation into a member) and removing a member need nothing: the
+   *   seat frees or moves by itself, whichever way the member left.
+   *
+   * See `createSeatService` for the same rule on members you add yourself.
+   */
+  seats?: SeatsOptions;
   /** Passed to the engine that checks, for an invitation offering teams, that the inviter may add people to them. */
   engine?: AuthorizationEngineOptions;
   /** The permission the inviter needs to offer a team. Default `teams.members.add` (`TEAM_PERMISSIONS.membersAdd`). */
@@ -270,6 +288,7 @@ export function createInvitationService(options: InvitationServiceOptions): Invi
     );
   }
   const accessKeys: AccessPermissionKeys = { ...ACCESS_PERMISSIONS, ...accessOptions?.permissions };
+  const seatKey = options.seats === undefined ? undefined : assertValidEntitlementKey(options.seats.entitlement);
   const ttlMs = Math.min(positive(options.ttlMs, 7 * DAY_MS, "ttlMs"), 30 * DAY_MS);
   if (ttlMs <= 0) throw new RangeError("ttlMs must be greater than zero.");
 
@@ -557,6 +576,7 @@ export function createInvitationService(options: InvitationServiceOptions): Invi
         // Cross-process: sorted advisory locks so concurrent invites to the same email/org can't both pass the check.
         const lockKeys = [`invite:email:${email}`, `invite:org:${input.organizationId}`];
         if (accessEnabled) lockKeys.push(accessLockKey(input.organizationId));
+        if (seatKey) lockKeys.push(seatLockKey(input.organizationId));
         for (const key of lockKeys.sort()) await tx.lock?.(key);
         // Before the idempotency lookup too: a replay shows an invitation, which only someone allowed to invite may see.
         if (accessEnabled) await assertMayInvite(tx, input.organizationId, input.invitedBy, roles.map((role) => role.id));
@@ -582,6 +602,8 @@ export function createInvitationService(options: InvitationServiceOptions): Invi
         await checkRate(tx.invitations, input.organizationId, email);
         const at = now();
         await tx.invitations.expireStale(input.organizationId, email, at);
+        // Under the seat lock, in this very transaction: a refusal creates nothing, and two invitations can't both take the last seat.
+        if (seatKey) await assertSeatRoom(tx, input.organizationId, seatKey, at);
         const created = await tx.invitations.create({
           id: invitationId,
           organizationId: input.organizationId,
@@ -655,6 +677,13 @@ export function createInvitationService(options: InvitationServiceOptions): Invi
       const rotated = await storage
         .transaction(async (tx) => {
           if (accessEnabled) await assertMayInvite(tx, existing.organizationId, ref.actor, existing.roleIds);
+          if (seatKey) {
+            // A pending invitation past its expiry holds no seat (it isn't counted); sending it again brings it back, so it needs one.
+            // Read it again here: whether it is still counted can only be told under the lock, not from the copy read before.
+            await tx.lock?.(seatLockKey(existing.organizationId));
+            const fresh = await tx.invitations.findById(existing.id);
+            if (fresh && fresh.status === "pending" && !isInvitationUsable(fresh, at)) await assertSeatRoom(tx, existing.organizationId, seatKey, at);
+          }
           const next = await tx.invitations.rotateToken(existing.id, {
             tokenHash,
             expiresAt: new Date(at.getTime() + lifetime),

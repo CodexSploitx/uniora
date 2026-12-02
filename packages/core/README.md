@@ -36,7 +36,8 @@ const unlocked = await engine.access.check({ identity, organizationId, permissio
 | Organizations | `createOrganizationWithOwner`, `storage.organizations` |
 | Members and ownership | `storage.memberships`, `transferOwnership`, `leaveOrganization` (the last Owner can never leave) |
 | Roles, permissions, features | `storage.roles`, `storage.permissions`, `storage.features`, `retireFeature` (remove a feature from the catalog in one idempotent call) |
-| Invitations | `createInvitationService` (`invite`, `resend`, `revoke`, `preview`, `accept`), `invitationErrorToHttp` |
+| Invitations | `createInvitationService` (`invite`, `resend`, `revoke`, `preview`, `accept`; `seats` ties them to an entitlement), `invitationErrorToHttp` |
+| Seats | `createSeatService` (`status`, `withSeats`), `SeatError`: members plus invitations that can still be accepted, counted against an entitlement's limit |
 | Deleting an organization | `deleteOrganization` (batched, resumable; you choose `retain` or `erase` for its audit trail), `resumeOrganizationDeletion`, `storage.organizationDeletions` ([guide](https://github.com/CodexSploitx/uniora/blob/main/guides/organization-deletion.md)) |
 | Audit | `storage.auditLogs`, `createAuditedStorage`, `auditLogs.verifyIntegrity()` (append-only, hash-chained) |
 | Integrations | `createIntegrationService`, `createOrganizationKeyAuthenticator`, `createOrganizationKeyLimiter`, `createOrganizationWebhookService`, `publishOrganizationEvent`: the scopes and events your app declares, the API keys of each organization and the webhook endpoints they register (see [guides/integrations.md](../../guides/integrations.md)) |
