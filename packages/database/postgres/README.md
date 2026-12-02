@@ -18,6 +18,7 @@ const storage = createPostgresStorage(pool);
 - Migrations are never destructive. `npx uniora migrate --status` exits 1 in CI if some are pending or were edited after being applied.
 - The audit log is append-only in the database itself (triggers) and hash-chained.
 - For production, run the app with the least-privilege role from [`guides/sql/least-privilege-roles.sql`](https://github.com/CodexSploitx/uniora/blob/main/guides/sql/least-privilege-roles.sql) and migrations with another.
+- Per-organization API keys and your own scope/event catalog: `createPostgresIntegrationStorage(pool)` (a separate object from the storage, so a custom backend keeps working). See [Integrations](https://github.com/CodexSploitx/uniora/blob/main/guides/integrations.md).
 
 Documentation: [Storage guide](https://github.com/CodexSploitx/uniora/blob/main/guides/storage.md) and the [full index](https://github.com/CodexSploitx/uniora/blob/main/guides/README.md).
 

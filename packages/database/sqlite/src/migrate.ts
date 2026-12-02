@@ -32,6 +32,8 @@ import { MIGRATION_0029_RATE_LIMITS } from "./migrations/0029_rate_limits.js";
 import { MIGRATION_0030_WEBHOOKS } from "./migrations/0030_webhooks.js";
 import { MIGRATION_0031_IDENTITY_PROFILES } from "./migrations/0031_identity_profiles.js";
 import { MIGRATION_0032_FEATURE_DEFAULT_REASON } from "./migrations/0032_feature_default_reason.js";
+import { MIGRATION_0033_INTEGRATION_CATALOG } from "./migrations/0033_integration_catalog.js";
+import { MIGRATION_0034_ORGANIZATION_KEYS } from "./migrations/0034_organization_keys.js";
 
 interface Migration {
   readonly id: string;
@@ -72,6 +74,8 @@ const MIGRATIONS: readonly Migration[] = [
   { id: "0030_webhooks", sql: MIGRATION_0030_WEBHOOKS },
   { id: "0031_identity_profiles", sql: MIGRATION_0031_IDENTITY_PROFILES },
   { id: "0032_feature_default_reason", sql: MIGRATION_0032_FEATURE_DEFAULT_REASON },
+  { id: "0033_integration_catalog", sql: MIGRATION_0033_INTEGRATION_CATALOG },
+  { id: "0034_organization_keys", sql: MIGRATION_0034_ORGANIZATION_KEYS },
 ];
 
 const LEDGER_TABLE = "uniora_schema_migrations";

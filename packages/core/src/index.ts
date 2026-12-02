@@ -608,8 +608,13 @@ export {
   MAX_INTEGRATION_SCOPES,
   assertEventType,
   assertScopeKey,
+  assertValidRegisterEvent,
+  assertValidRegisterScope,
+  assertValidScopeImplications,
+  clampCatalogPage,
   isEventType,
   isScopeKey,
+  scopesImplying,
 } from "./integration/catalog.js";
 export type {
   EventCatalogRepository,
@@ -635,6 +640,11 @@ export {
   MAX_ORGANIZATION_KEY_GRACE_SECONDS,
   MAX_ORGANIZATION_KEY_LIFETIME_MS,
   MAX_ORGANIZATION_KEYS_CAP,
+  assertIntegrationId,
+  assertIntegrationIdentity,
+  assertValidCreateOrganizationKey,
+  assertValidUpdateOrganizationKey,
+  clampOrganizationKeyPage,
 } from "./integration/repository.js";
 export type {
   CreateOrganizationKeyInput,

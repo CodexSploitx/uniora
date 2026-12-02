@@ -6,7 +6,7 @@ business. UNIORA already has the hard parts for its own use (hashed keys, rotati
 them to **your** application and to **each organization**.
 
 This page covers the API keys and the catalog. Webhooks per organization and the HTTP routes are added by the next steps of the same
-feature and extend this page. Until then the keys are stored by the in-memory storage; the SQLite and PostgreSQL storages follow.
+feature and extend this page. The keys and the catalog are stored by the in-memory storage (tests) or by SQLite and PostgreSQL (below).
 
 ## How it fits together
 
@@ -61,6 +61,23 @@ if (!principal) return reply(401);
 if (!principal.hasScope("invoices:read")) return reply(403);
 const invoices = await loadInvoices(principal.organizationId); // never an organization id taken from the request
 ```
+
+## Storing it in SQLite or PostgreSQL
+
+The integration storage is a separate object from `UnioraStorage` (like the API credentials), so a custom storage backend keeps working without it.
+Run `uniora migrate` first (PostgreSQL `0049`–`0050`, SQLite `0033`–`0034`: new tables only, nothing existing changes).
+
+```ts
+import { createPostgresIntegrationStorage, createPostgresStorage } from "@uniora/postgres";
+// SQLite: createSqliteIntegrationStorage(db) and createSqliteStorage(db) from "@uniora/sqlite"
+
+const storage = createPostgresStorage(pool);
+const integrations = createPostgresIntegrationStorage(pool); // pass the Pool, not a client: each write opens its own short transaction
+```
+
+- **The cap is exact.** Creating a key takes a per-organization lock (`pg_advisory_xact_lock` in PostgreSQL, `begin immediate` in SQLite), counts and inserts in one transaction: two concurrent creations cannot both slip under `maxActive`. Registering a scope or an event is serialised the same way, so the 1,000-item cap and the implication graph (no cycles) are also checked against what was committed.
+- **Everything is paged and indexed.** `keys.search` is keyset-paged by `(created_at, id)` over `(organization_id, created_at desc, id desc)`; authenticating a key is one read by primary key joined to the organization; "which keys hold this scope" uses a GIN index (PostgreSQL) or a junction table (SQLite), so retiring a scope never scans the keys. See [Performance](performance.md).
+- **Least privilege.** Your API only needs to read keys, read the organization's status and update `last_used_at`; see `guides/sql/least-privilege-roles.sql`.
 
 ## What the catalog does
 

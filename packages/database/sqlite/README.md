@@ -16,6 +16,7 @@ const storage = createSqliteStorage(db);
 
 - Bring **one connection per process**: the adapter serializes operations and runs each multi-statement operation in a `begin immediate` transaction, so another process on the same file waits its turn.
 - The database file holds your authorization data: keep it out of git, the web root and shared backups.
+- Per-organization API keys and your own scope/event catalog: `createSqliteIntegrationStorage(db)` (a separate object from the storage, so a custom backend keeps working). See [Integrations](https://github.com/CodexSploitx/uniora/blob/main/guides/integrations.md).
 
 Documentation: [Storage guide](https://github.com/CodexSploitx/uniora/blob/main/guides/storage.md) and the [full index](https://github.com/CodexSploitx/uniora/blob/main/guides/README.md).
 

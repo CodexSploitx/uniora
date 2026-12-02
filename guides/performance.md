@@ -25,6 +25,20 @@ Warm pages of Studio on 5,000,000 memberships (server time, one request each):
 
 Studio never counts the whole table on the request path: it shows "10,000+" (or "1,000+" when the list is filtered) when a count reaches its cap, and refreshes the exact whole-table totals in the background.
 
+### Organization API keys
+
+[Organization keys](integrations.md) measured with **5,000,000 keys** in 5,000 organizations (500,000 active; 1,000 per organization; a scope held by 50,000 keys). Time of the statement itself, `EXPLAIN` checked:
+
+| Operation | SQLite | PostgreSQL | Plan |
+| --- | --- | --- | --- |
+| Authenticate a key (key + organization status) | 0.1 ms | 0.1 ms | two primary-key reads |
+| `search`, first page (50 of an organization) | 0.1 ms | 0.1 ms | covering index `(organization_id, created_at desc, id desc)` |
+| `search`, keyset page with `state: "active"` | 0.3 ms | 6 ms | partial index on active keys of the organization |
+| `search`, keyset page with `state: "inactive"` | same plan (not timed) | 1 ms | the same index, stops at the page; walks the organization's keys, never the table |
+| `countActive` (the cap check at creation) | 5 ms | 1.4 ms | partial index; reads only the organization's active keys, which the cap bounds |
+| Is a scope held by any key? (`unregister`) | 0.1 ms | 0.03–10 ms | junction index (SQLite), GIN index (PostgreSQL) |
+| How many keys hold a scope (`countHoldingScope`) | 2 ms | 270 ms for 50,000 matches | the same indexes; PostgreSQL has to visit each matching key |
+
 ### Known limits
 
 - **PostgreSQL, a term that matches a few percent of the table and is clustered in id order** (for example `user12` when ids and subjects are created together): the first page can take about half a second, because PostgreSQL has to read most of the matches to know which come first. Rare terms and very common terms are fast; the middle is the slow part.
