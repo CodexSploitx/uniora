@@ -292,3 +292,51 @@ export interface WebhooksPage {
   endpoints: WebhookEndpointRow[];
   nextCursor: string | null;
 }
+
+export interface OrgKeyRow {
+  id: string;
+  name: string;
+  scopes: string[];
+  hint: string;
+  state: "active" | "expired" | "revoked";
+  createdAt: string;
+  createdBy: { provider: string; subject: string };
+  expiresAt?: string;
+  revokedAt?: string;
+  lastUsedAt?: string;
+}
+
+export interface OrgEndpointRow {
+  id: string;
+  /** Only the host: the full URL can carry a secret in its path and Studio shows it to nobody. */
+  host: string;
+  description?: string;
+  events: string[];
+  status: "enabled" | "disabled";
+  disabledReason?: string;
+  consecutiveFailures: number;
+  lastSuccessAt?: string;
+  lastFailureAt?: string;
+  createdAt: string;
+  pending: number;
+  dead: number;
+}
+
+export interface OrgIntegrationsPage {
+  /** False when the integration tables do not exist yet (`uniora migrate` has not run since the upgrade). */
+  available: boolean;
+  keys: OrgKeyRow[];
+  keysNextCursor: string | null;
+  activeKeys: number;
+  endpoints: OrgEndpointRow[];
+  endpointsNextCursor: string | null;
+  endpointsTotal: number;
+}
+
+export interface IntegrationCatalogPage {
+  available: boolean;
+  scopes: { key: string; description: string; group?: string; sensitive: boolean; implies: string[]; requiresPermission?: string; retired: boolean }[];
+  scopesNextCursor: string | null;
+  events: { type: string; description: string; group?: string; retired: boolean }[];
+  eventsNextCursor: string | null;
+}

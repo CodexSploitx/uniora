@@ -205,6 +205,45 @@ curl -X POST https://uniora.internal/v1/organizations/org_acme/webhook-endpoints
 
 The `requiredFeature` and the limits are the same as the embedded ones; the **rate fields of a key are not in the HTTP API yet** (a key made over HTTP takes the default rate): set them with the embedded service.
 
+## With the CLI and Studio
+
+`uniora server start` serves everything above from the `server` section of `uniora.config.mjs`:
+
+```js
+export default {
+  database: { provider: "postgresql", url: process.env.DATABASE_URL },
+  server: {
+    defaultProvider: "main",
+    actorTokens: [/* your identity provider: the key routes need the user's own token */],
+    integrations: { keyPrefix: "acme_live_", maxWebhookEndpoints: 10 }, // + acceptedPrefixes, requiredFeature, limits, permissions
+    webhooks: {}, // needed for the webhook endpoints of organizations; `run: false` when `uniora webhooks run` does the sending
+  },
+};
+```
+
+The catalog is declared with a file you keep in your repository and `uniora integrations sync` (run it on every deploy; it is idempotent and also registers the four permissions):
+
+```json
+{
+  "scopes": [
+    { "key": "invoices:read", "description": "Read invoices", "group": "Billing" },
+    { "key": "invoices:write", "description": "Create and edit invoices", "group": "Billing", "sensitive": true, "implies": ["invoices:read"] }
+  ],
+  "events": [{ "type": "invoice.paid", "description": "An invoice was paid", "group": "Billing" }]
+}
+```
+
+```bash
+npx uniora migrate
+npx uniora integrations sync integrations.json            # declares; --retire-missing also retires what the file dropped (never deletes)
+npx uniora integrations list
+npx uniora server start
+```
+
+`uniora webhooks run` reads the same `server.integrations` to send the events of organizations. For local development only, `integrations.webhookUrlPolicy: { allowInsecureHttp: true, allowPrivateNetworks: true }` lets a customer's endpoint point at `localhost`; both together are refused in production.
+
+**Studio** (`npx uniora studio`) shows what is declared (**Integrations**, read only) and, in each organization, an **Integrations** tab with its keys (hint, scopes, state, last use) and webhook endpoints (host, state, waiting and failed deliveries). It never shows a secret or a full URL, and it does not create or revoke anything: the Owner does that through your application.
+
 ## What the catalog does
 
 ```ts
