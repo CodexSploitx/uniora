@@ -8,7 +8,7 @@
     "verify": "node verify.mjs"
   },
   "dependencies": {
-    "@uniora/cli": "^0.1.0",
+    "@uniora/cli": "^1.3.0",
     "@uniora/core": "^0.1.0",
     "@uniora/postgres": "^0.1.0",
     "pg": "^8.13.1"
