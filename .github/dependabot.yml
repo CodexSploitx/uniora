@@ -12,3 +12,22 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+
+  # `test/npm-consumer` está fuera del workspace y consume los @uniora/* ya publicados: cli, core y postgres deben
+  # ir SIEMPRE a la misma versión (ver su README). Aquí no hay actualizaciones de versión (límite 0: la subida de
+  # versión la hace una persona junto con cada release), pero SÍ llegan los avisos de seguridad, y para que nunca
+  # abran PRs sueltas se agrupan: los @uniora/* juntos en un PR y el resto de dependencias en otro.
+  - package-ecosystem: npm
+    directory: /test/npm-consumer
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      uniora-consumer:
+        applies-to: security-updates
+        patterns:
+          - "@uniora/*"
+      consumer-otros:
+        applies-to: security-updates
+        patterns:
+          - "*"

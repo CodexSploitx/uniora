@@ -18,6 +18,12 @@ versión** (hoy `^1.4.0`): el CLI migra la base al esquema de su versión y
 verificación (por ejemplo, `name_normalized` nulo al insertar roles). Si
 subes uno, sube los tres.
 
+Dependabot: `.github/dependabot.yml` tiene una entrada para este directorio con
+`open-pull-requests-limit: 0` (sin PRs de subida de versión; se sube a mano con
+cada release) y con los avisos de seguridad **agrupados** (los `@uniora/*`
+juntos en un PR, el resto en otro), para que nunca llegue un PR suelto que
+mezcle versiones.
+
 ## Uso
 
 Requiere el Postgres de `docker-compose.yml` de la raíz levantado.
