@@ -427,8 +427,8 @@ importers:
         specifier: ^3.5.13
         version: 3.5.13
       smtp-server:
-        specifier: ^3.19.23
-        version: 3.19.23
+        specifier: ^3.21.8
+        version: 3.21.8
       typescript:
         specifier: ^5.6.3
         version: 5.9.3
@@ -2695,9 +2695,6 @@ packages:
     resolution: {integrity: sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==}
     engines: {node: '>= 0.10'}
 
-  ipv6-normalize@1.0.1:
-    resolution: {integrity: sha512-Bm6H79i01DjgGTCWjUuCjJ6QDo1HB96PT/xCYuyJUP9WFbVDrLSbG4EZCvOCun2rNswZb0c3e4Jt/ws795esHA==}
-
   is-array-buffer@3.0.5:
     resolution: {integrity: sha512-DDfANUiiG2wC1qawP66qlTugJeL5HyzMpfr8lLK+jMQirGzNod0B12cFB/9q838Ru27sBwfw78/rdoU7RERz6A==}
     engines: {node: '>= 0.4'}
@@ -3301,10 +3298,6 @@ packages:
     resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
     engines: {node: '>=18'}
 
-  nodemailer@10.1.2:
-    resolution: {integrity: sha512-rnQn9Rzh8RAwcp42MVsIvxbsv6YZ2a2/av+uyJ/LPU1+2QSlrRgFsWWZTKenyRUqkIl8urOI0c4+CEcmFdsvQw==}
-    engines: {node: '>=20.0.0'}
-
   nodemailer@10.6.2:
     resolution: {integrity: sha512-YZFYjE+wUnu1/lCmB/maoHrU2S1WEsHX+1+91CBX4YCEuvr+Gh/ZJ0GWlaaUJ0iMfzKwYEBXfOK4YO5QLEbRMw==}
     engines: {node: '>=20.0.0'}
@@ -3807,8 +3800,8 @@ packages:
     resolution: {integrity: sha512-94hK0Hh8rPqQl2xXc3HsaBoOXKV20MToPkcXvwbISWLEs+64sBq5kFgn2kJDHb1Pry9yrP0dxrCI9RRci7RXKg==}
     engines: {node: '>= 6.0.0', npm: '>= 3.0.0'}
 
-  smtp-server@3.19.23:
-    resolution: {integrity: sha512-t6AOBe7RR9Y/9Kox4e5SIm7wS2ZA8P0VuhVEZ5Yiox0WyevX+rMjATzIwEX3A+B6SGwnJ8QvoHtJAhbJYbjy3A==}
+  smtp-server@3.21.8:
+    resolution: {integrity: sha512-FLct6EjFm9lJTYg2Rad99tgwGhoSibK1EWnCBwER4wklsrSXqUHxReHstmZQbayIQmwQ80nI8gRYslSRSNwdbg==}
     engines: {node: '>=20.0.0'}
 
   socks@2.8.11:
@@ -6556,8 +6549,6 @@ snapshots:
 
   ipaddr.js@1.9.1: {}
 
-  ipv6-normalize@1.0.1: {}
-
   is-array-buffer@3.0.5:
     dependencies:
       call-bind: 1.0.9
@@ -7075,8 +7066,6 @@ snapshots:
       semver: 6.3.2
 
   node-releases@2.0.66: {}
-
-  nodemailer@10.1.2: {}
 
   nodemailer@10.6.2: {}
 
@@ -7699,10 +7688,9 @@ snapshots:
 
   smart-buffer@4.2.0: {}
 
-  smtp-server@3.19.23:
+  smtp-server@3.21.8:
     dependencies:
-      ipv6-normalize: 1.0.1
-      nodemailer: 10.1.2
+      nodemailer: 10.6.2
       punycode.js: 2.3.1
 
   socks@2.8.11:
