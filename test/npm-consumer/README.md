@@ -10,6 +10,14 @@ Comprueba lo que `test/integration` no puede: que lo que **de verdad se
 publica** (`dist/`, `exports`, el binario `uniora`) funciona de punta a
 punta — no solo el código fuente del monorepo.
 
+## Versiones
+
+`@uniora/cli`, `@uniora/core` y `@uniora/postgres` deben ir **siempre a la misma
+versión** (hoy `^1.4.0`): el CLI migra la base al esquema de su versión y
+`core`/`postgres` escriben contra él, así que mezclar versiones rompe la
+verificación (por ejemplo, `name_normalized` nulo al insertar roles). Si
+subes uno, sube los tres.
+
 ## Uso
 
 Requiere el Postgres de `docker-compose.yml` de la raíz levantado.
@@ -27,7 +35,7 @@ npm run verify
    otra), para que la corrida sea reproducible.
 2. Corre `npx uniora init` real (genera `uniora.config.mjs`).
 3. Corre `npx uniora doctor`/`migrate`/`doctor` reales (`--json`), aplicando
-   las 13 migraciones contra Postgres real.
+   todas las migraciones publicadas contra Postgres real.
 4. Importa `@uniora/core`/`@uniora/postgres` desde `node_modules` (el paquete
    publicado, no el código fuente) y ejercita un flujo real de autorización:
    Owner con bypass, identidad sin membership denegada (fail-closed).
