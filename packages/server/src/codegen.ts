@@ -123,7 +123,7 @@ export function generateClientSource(routes: readonly Route[] = allRoutes()): st
     out.push(`    actorToken: ${route.actorToken},`);
     out.push(`    platform: ${route.platform},`);
     out.push(`    safe: ${!route.write},`);
-    out.push(`    ifMatch: ${route.ifMatch},`);
+    out.push(`    ifMatch: ${JSON.stringify(route.ifMatch)},`);
     out.push(`    idempotent: ${route.idempotent},`);
     out.push(`    status: ${route.status},`);
     out.push("  },");

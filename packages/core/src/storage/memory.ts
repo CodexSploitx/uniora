@@ -36,9 +36,9 @@ import {
   sanitizeImplies,
   sanitizePermissionGroup,
 } from "../permission/implications.js";
-import type { EffectiveFeature, Feature, FeatureChangeMeta, FeatureDefinition } from "../feature/types.js";
-import type { FeatureRepository, FeatureToggleOptions, FeatureUsage, RegisterFeatureInput } from "../feature/repository.js";
-import { FeatureError, assertEffectiveManyInput, sanitizeFeatureChangeReason } from "../feature/repository.js";
+import type { EffectiveFeature, Feature, FeatureChangeMeta, FeatureDefinition, VersionedFeatureDefinition } from "../feature/types.js";
+import type { FeatureToggleOptions, FeatureUsage, RegisterFeatureInput, VersionedFeatureRepository } from "../feature/repository.js";
+import { FeatureError, assertEffectiveManyInput, assertFeatureDefaultInput, sanitizeFeatureChangeReason } from "../feature/repository.js";
 import { assertValidFeatureParent, resolveEffectiveFeatures } from "../feature/effective.js";
 import { resolveFeatureKey, sanitizeFeatureName } from "../feature/key.js";
 import type { AuditLogEntry } from "../audit-log/types.js";
@@ -127,13 +127,14 @@ function matchesInvitationFilter(
   return !query || invitation.email.toLowerCase().includes(query);
 }
 
-export function createMemoryStorage(): UnioraStorage {
+export function createMemoryStorage(): UnioraStorage<VersionedFeatureRepository> {
   const organizations = new Map<string, Organization>();
   const memberships = new Map<string, Membership>();
   const roles = new Map<string, Role>();
   const permissions = new Map<string, Permission>();
   const features = new Map<string, Feature>();
-  const featureDefinitions = new Map<string, FeatureDefinition>();
+  const featureDefinitions = new Map<string, VersionedFeatureDefinition>();
+  let featureDefinitionVersion = 0;
   const auditLogs: AuditLogEntry[] = [];
   // Hash chain, index-aligned with `auditLogs` (audit F-04). `position` is the entry's number in the whole log: it never
   // changes, even when other entries are removed (retention, or erasing a deleted organization).
@@ -1156,15 +1157,16 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
       .sort();
   }
 
-  const featureRepository: FeatureRepository = {
+  const featureRepository: VersionedFeatureRepository = {
     async register(input: RegisterFeatureInput) {
       const name = sanitizeFeatureName(input.name);
       const key = resolveFeatureKey(name, input.key);
       assertValidFeatureParent(featureDefinitions, key, input.parentKey);
       const defaultEnabled = input.defaultEnabled === true;
       const previous = featureDefinitions.get(key);
-      const definition: FeatureDefinition = {
+      const definition: VersionedFeatureDefinition = {
         key,
+        version: ++featureDefinitionVersion,
         name,
         description: input.description,
         defaultEnabled,
@@ -1175,6 +1177,25 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
       };
       featureDefinitions.set(key, definition);
       return copy(definition);
+    },
+    async findByKey(key) {
+      const definition = featureDefinitions.get(key);
+      return definition && copy(definition);
+    },
+    async setDefault(key, defaultEnabled, options) {
+      const expectedVersion = assertFeatureDefaultInput(defaultEnabled, options);
+      assertFeatureRegistered(key);
+      const current = featureDefinitions.get(key)!;
+      if (current.version !== expectedVersion) {
+        throw new FeatureError("The feature definition changed since it was read.", "feature_definition_version_conflict");
+      }
+      const updated = { ...current, defaultEnabled, version: ++featureDefinitionVersion };
+      if (defaultEnabled) {
+        delete updated.reason;
+        delete updated.updatedAt;
+      }
+      featureDefinitions.set(key, updated);
+      return copy(updated);
     },
     async listCatalog() {
       return [...featureDefinitions.values()].map(copy);
@@ -1230,6 +1251,7 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
       const reason = sanitizeFeatureChangeReason(meta?.reason);
       featureDefinitions.set(key, {
         key: definition.key,
+        version: ++featureDefinitionVersion,
         name: definition.name,
         description: definition.description,
         defaultEnabled: false,
@@ -2413,7 +2435,7 @@ function tally(requestedIds: string[], occurrences: string[]): Record<string, nu
     teamMemberships: teamMembershipRepository,
     policies: policyRepository,
     profiles: profileRepository,
-    async transaction<T>(callback: (tx: UnioraTransaction) => Promise<T>): Promise<T> {
+    async transaction<T>(callback: (tx: UnioraTransaction<VersionedFeatureRepository>) => Promise<T>): Promise<T> {
       // In-memory storage has no isolation to offer (no rollback either); adapters with a real database (e.g. Postgres) must run
       // `callback` inside a DB transaction. It does honour `tx.lock(key)`: callers that lock the same key run one after the other,
       // as with a Postgres advisory lock, so a check-then-write guarded by it holds in tests too. A key is held until the callback ends.

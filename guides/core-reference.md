@@ -261,6 +261,8 @@ const effective = await storage.features.listEffective(orgId); // [{ key, enable
 | Method | Purpose |
 | --- | --- |
 | `register({ key?, name, description?, defaultEnabled?, parentKey? })` | **Full upsert**; the key is derived from the name when omitted. |
+| `findByKey(key)` | Reads the exact catalog key and its current `version`, or returns `undefined`. |
+| `setDefault(key, enabled, { expectedVersion })` | Changes the default and returns the definition with its new version. Rejects a stale definition with `feature_definition_version_conflict`. |
 | `enable` / `disable(organizationId, key, meta?)` | An explicit override. Unknown key: `feature_unknown`. `meta` is `{ actor?, reason?, expectedVersion? }`; `expectedVersion` is the override's `version` (0 = no override yet) and a stale one fails with `feature_version_conflict`. |
 | `setMany(organizationId, { key: boolean }, meta?)` | Atomic: all or nothing. |
 | `disableEverywhere(key, meta?)` | Kill switch: every override off, default off. `meta.reason` is also kept on the feature (`FeatureDefinition.reason` and `updatedAt`) and `listEffective` returns it as `defaultReason` / `defaultUpdatedAt` for the organizations without an override. |
@@ -282,6 +284,23 @@ if (feature && !feature.enabled && feature.reason === "default") {
 ```
 
 Re-registering a feature keeps the kill switch's reason while `defaultEnabled` stays off and clears it when `defaultEnabled` is `true`.
+
+### Changing a feature default
+
+After a pilot, use `setDefault` to roll out a feature to organizations that follow its default. Explicit overrides, the name, description and parent are preserved. Parent dependencies still apply to the effective value.
+
+```ts
+const pilot = await storage.features.findByKey("advanced_reports");
+if (!pilot) throw new Error("Register advanced_reports before rollout");
+const current = await storage.features.setDefault(pilot.key, true, { expectedVersion: pilot.version });
+// current.defaultEnabled is true and current.version is the new definition version.
+```
+
+Versions are opaque numbers. Each registration, kill-switch call and accepted `setDefault` advances the definition version, including calls that leave the boolean unchanged. An unrelated organization's override uses its own version. Turning the default on clears the kill-switch reason and date. Setting it to off keeps any existing kill-switch metadata. Use `disableEverywhere` to turn off explicit overrides as well.
+
+On `feature_definition_version_conflict`, fetch the current definition and review the change before trying again, especially if it carries an incident reason. Unknown keys fail with `feature_unknown`, and missing or invalid arguments fail with `feature_invalid`. Wrap the storage in `createAuditedStorage(storage, { actor })` to record `feature.default_changed` in the same database transaction.
+
+Upgrade the UNIORA packages and run `uniora migrate` before starting the new code. Existing catalog entries and overrides keep their values. Replace any read-and-register rollout with the guarded call. Seed the catalog entry once for keys whose defaults the rollout process manages. A startup or sync job that still calls `register` on one of those keys will apply its own default again, including `false` when the field is omitted. For external clients, see [Changing a feature default over HTTP](server.md#changing-a-feature-default).
 
 ### Retiring a feature: `retireFeature`
 
@@ -311,7 +330,7 @@ await retireFeature(storage, "setup_tutorial", { disableEverywhere: true }); // 
 
 **Errors.** `feature_in_use`, `feature_has_children` ([Errors](errors.md)).
 
-**Studio and the HTTP API.** Studio's feature catalog already has "Unregister" (same refusals as `unregister`). There is no HTTP route for it: the HTTP API has no write route for the feature catalog at all (the catalog is declared by your application's code with `features.register`, not by API clients), so adding only "retire" would be one-sided; `openapi.json`, `server-api.md` and `@uniora/client` do not change.
+**Studio and the HTTP API.** Studio's feature catalog already has "Unregister" (same refusals as `unregister`). Retirement and registration are embedded operations. HTTP clients can read definitions and change defaults through the [server API](server.md#changing-a-feature-default).
 
 **Adopting it.** Upgrade `@uniora/core`, and replace your `disableEverywhere` + `unregister` pair (or your hand-made SQL `delete`) with `retireFeature`. Do **not** delete rows from `uniora.feature_definitions` by hand: the `retireFeature` / `unregister` path is the one that checks children and audits.
 This needs migration Postgres `0047` / SQLite `0032` (`uniora migrate`).

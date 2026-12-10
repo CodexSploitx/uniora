@@ -14,14 +14,14 @@ import type { TeamMembershipRepository, TeamRepository } from "../team/repositor
 import type { PolicyRepository } from "../policy/repository.js";
 import type { IdentityProfileRepository } from "../profile/repository.js";
 
-export interface UnioraTransaction {
+export interface UnioraTransaction<Features extends FeatureRepository = FeatureRepository> {
   organizations: OrganizationRepository;
   /** Deleting an organization for good (see `deleteOrganization`). */
   organizationDeletions: OrganizationDeletionRepository;
   memberships: MembershipRepository;
   roles: RoleRepository;
   permissions: PermissionRepository;
-  features: FeatureRepository;
+  features: Features;
   auditLogs: AuditLogRepository;
   identityLinks: IdentityLinkRepository;
   invitations: InvitationRepository;
@@ -44,14 +44,14 @@ export interface UnioraTransaction {
  * The storage abstraction adapters implement (docs/PROYECT.md §17).
  * The Core never speaks SQL directly against any of these.
  */
-export interface UnioraStorage {
+export interface UnioraStorage<Features extends FeatureRepository = FeatureRepository> {
   readonly organizations: OrganizationRepository;
   /** Deleting an organization for good (see `deleteOrganization`). */
   readonly organizationDeletions: OrganizationDeletionRepository;
   readonly memberships: MembershipRepository;
   readonly roles: RoleRepository;
   readonly permissions: PermissionRepository;
-  readonly features: FeatureRepository;
+  readonly features: Features;
   readonly auditLogs: AuditLogRepository;
   readonly identityLinks: IdentityLinkRepository;
   readonly invitations: InvitationRepository;
@@ -62,5 +62,5 @@ export interface UnioraStorage {
   readonly teamMemberships: TeamMembershipRepository;
   readonly policies: PolicyRepository;
   readonly profiles: IdentityProfileRepository;
-  transaction<T>(callback: (tx: UnioraTransaction) => Promise<T>): Promise<T>;
+  transaction<T>(callback: (tx: UnioraTransaction<Features>) => Promise<T>): Promise<T>;
 }

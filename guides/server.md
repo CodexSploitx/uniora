@@ -97,6 +97,7 @@ audited with the operator who made it.
 
 ```bash
 uniora server clients create --name signup-worker --scopes organizations:create --orgs '*'
+uniora server clients create --name feature-rollout --scopes organizations:read,features:write --orgs '*'
 uniora server clients create --name profile-sync --scopes profiles:write --orgs '*'   # stores the name, e-mail and avatar of your users
 uniora server clients list
 uniora server clients update backend --scopes check,organizations:read,members:write,actor:assert
@@ -315,6 +316,29 @@ for (const feature of items) {
 The catalog (`GET /v1/features`) also lists `reason` and `updatedAt` on each killed feature. All of these fields are optional, so a client
 from before they existed keeps working. Needs the `organizations:read` scope, as before. The server stores the reason when an operator
 pulls the kill switch from the library (`storage.features.disableEverywhere(key, { reason })`).
+
+### Changing a feature default
+
+After a pilot, a trusted deployment backend can change what organizations without explicit overrides receive. The parent relationship and existing overrides still apply.
+
+```ts
+const pilot = await uniora.features.get({ featureKey: "advanced_reports" });
+const current = await uniora.features.setDefault(
+  { featureKey: pilot.key, defaultEnabled: true },
+  { ifMatch: pilot.version },
+);
+// current.defaultEnabled is true and current.version is ready for the next edit.
+```
+
+With raw HTTP, read `GET /v1/features/:featureKey` and send its quoted `ETag` as `If-Match` to `PATCH /v1/features/:featureKey/default` with `{"defaultEnabled":true}`. The response contains the updated definition and its new `ETag`. Turning the default on clears the kill-switch reason and date. Turning it off keeps any existing kill-switch metadata. Every successful write advances the version and records `feature.default_changed` in the deployment audit log, attributed to the API client.
+
+A missing or invalid `If-Match` returns `400 invalid_request`. A stale version returns `412 feature_definition_version_conflict`. Read the definition again and review any recent kill-switch reason before deciding whether to submit a new update. An unknown key returns `404 feature_unknown`. A custom storage backend without this capability returns `501 feature_defaults_unsupported`.
+
+Run `uniora migrate` before deploying the updated server. Use a trusted client with `organizations:read` to read and `features:write` with `organizations: "*"` to write. Existing credentials without that write scope keep their current access.
+
+For a feature whose default is managed through the API, use catalog registration only to seed it. A startup job that continues to re-register the same key can overwrite a successful rollout, including by omitting `defaultEnabled` (which writes `false`). Stop managing that key's default through repeated registration before adopting the API.
+
+[Embedded usage](core-reference.md#changing-a-feature-default) covers callers that access storage directly.
 
 ### Changes on behalf of an end user
 

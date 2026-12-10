@@ -3,15 +3,17 @@ import type {
   Feature,
   FeatureChangeMeta,
   FeatureDefinition,
-  FeatureRepository,
   FeatureToggleOptions,
   FeatureUsage,
   RegisterFeatureInput,
   SearchFeaturesOptions,
+  VersionedFeatureDefinition,
+  VersionedFeatureRepository,
 } from "@uniora/core";
 import {
   FeatureError,
   assertExpectedVersion,
+  assertFeatureDefaultInput,
   assertEffectiveManyInput,
   assertValidFeatureParent,
   featureRequirements,
@@ -36,6 +38,7 @@ interface FeatureRow {
 
 interface FeatureDefinitionRow {
   key: string;
+  version: string;
   name: string;
   description: string | null;
   default_enabled: boolean;
@@ -44,7 +47,7 @@ interface FeatureDefinitionRow {
   default_updated_at: Date | null;
 }
 
-const DEFINITION_COLUMNS = "key, name, description, default_enabled, parent_key, default_reason, default_updated_at";
+const DEFINITION_COLUMNS = "key, name, description, default_enabled, parent_key, default_reason, default_updated_at, version";
 const OVERRIDE_COLUMNS = "organization_id, key, enabled, updated_at, updated_by_provider, updated_by_subject, reason, version";
 
 function toFeature(row: FeatureRow): Feature {
@@ -61,9 +64,10 @@ function toFeature(row: FeatureRow): Feature {
   };
 }
 
-function toFeatureDefinition(row: FeatureDefinitionRow): FeatureDefinition {
+function toFeatureDefinition(row: FeatureDefinitionRow): VersionedFeatureDefinition {
   return {
     key: row.key,
+    version: Number(row.version),
     name: row.name,
     description: row.description ?? undefined,
     defaultEnabled: row.default_enabled,
@@ -142,8 +146,8 @@ async function applyOverrides(
   }
 }
 
-export function createFeatureRepository(db: Queryable): FeatureRepository {
-  const repository: FeatureRepository = {
+export function createFeatureRepository(db: Queryable): VersionedFeatureRepository {
+  const repository: VersionedFeatureRepository = {
     async register(input: RegisterFeatureInput) {
       const name = sanitizeFeatureName(input.name);
       const key = resolveFeatureKey(name, input.key);
@@ -164,6 +168,38 @@ export function createFeatureRepository(db: Queryable): FeatureRepository {
         [key, name, input.description ?? null, input.defaultEnabled === true, input.parentKey ?? null],
       );
       return toFeatureDefinition(result.rows[0]!);
+    },
+
+    async setDefault(key, defaultEnabled, options) {
+      const expectedVersion = assertFeatureDefaultInput(defaultEnabled, options);
+      const result = await db.query<FeatureDefinitionRow | { key: null }>(
+        `with target as (
+           select key, version from uniora.feature_definitions where key = $1 for update
+         ), changed as (
+           update uniora.feature_definitions d
+           set default_enabled = $2,
+               default_reason = case when $2 then null else d.default_reason end,
+               default_updated_at = case when $2 then null else d.default_updated_at end
+           from target t where d.key = t.key and t.version = $3
+           returning d.*
+         )
+         select changed.* from target left join changed on true`,
+        [key, defaultEnabled, expectedVersion],
+      );
+      const row = result.rows[0];
+      if (!row) throw unknownFeature(key);
+      if (row.key === null) {
+        throw new FeatureError("The feature definition changed since it was read.", "feature_definition_version_conflict");
+      }
+      return toFeatureDefinition(row);
+    },
+
+    async findByKey(key) {
+      const result = await db.query<FeatureDefinitionRow>(
+        `select ${DEFINITION_COLUMNS} from uniora.feature_definitions where key = $1`,
+        [key],
+      );
+      return result.rows[0] && toFeatureDefinition(result.rows[0]);
     },
 
     async search(options?: SearchFeaturesOptions) {

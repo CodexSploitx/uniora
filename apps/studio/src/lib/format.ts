@@ -124,6 +124,8 @@ export function describeActivity(
       return { title: t("activity.rolePermissionsReplaced"), detail: role, tone: "info" };
     case "feature.bulk_changed":
       return { title: t("activity.featureBulkChanged"), tone: "info" };
+    case "feature.default_changed":
+      return { title: t("activity.featureDefaultChanged"), detail: item.target?.id, tone: "info" };
     case "feature.disabled_everywhere":
       return { title: t("activity.featureDisabledEverywhere"), detail: item.target?.id, tone: "warning" };
     case "feature.registered":

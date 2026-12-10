@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = [
   "feature.disabled",
   "feature.bulk_changed",
   "feature.disabled_everywhere",
+  "feature.default_changed",
   "entitlement.defined",
   "entitlement.removed",
   "entitlement.limit_changed",

@@ -1,5 +1,6 @@
 import type { Identity } from "../identity/types.js";
 import { randomId } from "../invitation/token.js";
+import type { FeatureRepository, VersionedFeatureRepository } from "../feature/repository.js";
 import type { FeatureChangeMeta } from "../feature/types.js";
 import { MAX_OUTBOX_PAYLOAD_BYTES } from "../outbox/repository.js";
 import { sameTeamData } from "../team/repository.js";
@@ -27,6 +28,8 @@ type Scope = UnioraStorage | UnioraTransaction;
  * repositories themselves stay audit-free so library code that already audits (invitations, identity
  * links) isn't recorded twice.
  */
+export function createAuditedStorage(storage: UnioraStorage<VersionedFeatureRepository>, options: AuditedStorageOptions): UnioraStorage<VersionedFeatureRepository>;
+export function createAuditedStorage(storage: UnioraStorage, options: AuditedStorageOptions): UnioraStorage;
 export function createAuditedStorage(storage: UnioraStorage, options: AuditedStorageOptions): UnioraStorage {
   const { actor, outbox = false } = options;
 
@@ -63,6 +66,13 @@ export function createAuditedStorage(storage: UnioraStorage, options: AuditedSto
 
   function wrap(scope: Scope, run: <T>(work: (tx: UnioraTransaction) => Promise<T>) => Promise<T>): UnioraTransaction {
     const { organizations, memberships, roles, permissions, features, entitlements, supportGrants, teams, teamMemberships, policies } = scope;
+    const setDefault: FeatureRepository["setDefault"] = features.setDefault && ((key, defaultEnabled, options) =>
+      run(async (tx) => {
+        if (!tx.features.setDefault) throw new TypeError("The transaction must support guarded feature defaults.");
+        const updated = await tx.features.setDefault(key, defaultEnabled, options);
+        await record(tx, "feature.default_changed", undefined, { type: "feature", id: key }, { defaultEnabled, version: updated.version });
+        return updated;
+      }));
     return {
       ...scope,
       organizations: {
@@ -553,6 +563,7 @@ export function createAuditedStorage(storage: UnioraStorage, options: AuditedSto
             await record(tx, "feature.registered", undefined, { type: "feature", id: registered.key });
             return registered;
           }),
+        ...(setDefault ? { setDefault } : {}),
         unregister: (key) =>
           run(async (tx) => {
             await tx.features.unregister(key);

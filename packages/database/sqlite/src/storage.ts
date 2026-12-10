@@ -1,5 +1,5 @@
 import type { Database } from "better-sqlite3";
-import type { UnioraStorage, UnioraTransaction } from "@uniora/core";
+import type { UnioraStorage, UnioraTransaction, VersionedFeatureRepository } from "@uniora/core";
 import { createExecutor, type SqliteExecutor } from "./executor.js";
 import { createOrganizationRepository } from "./repositories/organization.js";
 import { createOrganizationDeletionRepository } from "./repositories/organization-deletion.js";
@@ -18,7 +18,7 @@ import { createTeamMembershipRepository } from "./repositories/team-membership.j
 import { createPolicyRepository } from "./repositories/policy.js";
 import { createProfileRepository } from "./repositories/profile.js";
 
-function createTransactionScope(db: SqliteExecutor): UnioraTransaction {
+function createTransactionScope(db: SqliteExecutor): UnioraTransaction<VersionedFeatureRepository> {
   // Built once and passed into `createIdentityLinkRepository` too: `link()`
   // self-audits through the exact same `AuditLogRepository` implementation
   // everything else uses, never a second, duplicated insert into
@@ -55,7 +55,7 @@ function createTransactionScope(db: SqliteExecutor): UnioraTransaction {
  * another caller in this process or by another process on the same file.
  * Foreign-key enforcement is turned on (and verified) for the connection.
  */
-export function createSqliteStorage(db: Database): UnioraStorage {
+export function createSqliteStorage(db: Database): UnioraStorage<VersionedFeatureRepository> {
   const executor = createExecutor(db);
   const scope = createTransactionScope(executor);
 
@@ -65,7 +65,7 @@ export function createSqliteStorage(db: Database): UnioraStorage {
     // owns the connection and joins the transaction instead of queueing
     // behind it. Calls the callback makes on the top-level `storage` instead
     // of `tx` join the same transaction rather than deadlocking.
-    transaction<T>(callback: (tx: UnioraTransaction) => Promise<T>): Promise<T> {
+    transaction<T>(callback: (tx: UnioraTransaction<VersionedFeatureRepository>) => Promise<T>): Promise<T> {
       return executor.atomic(() => callback(scope));
     },
   };

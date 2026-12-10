@@ -64,6 +64,7 @@ export type FeatureErrorCode =
   | "feature_key_invalid"
   | "feature_parent_invalid"
   | "feature_version_conflict"
+  | "feature_definition_version_conflict"
   | "feature_invalid";
 
 export type OrganizationErrorCode =

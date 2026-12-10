@@ -91,6 +91,10 @@ export const STEPS: readonly Step[] = [
   step("roles.permissions", "What a role grants", { organizationId: ORG, roleId: "role_viewer" }),
   step("permissions.list", "The permissions of the deployment", { limit: 5 }),
   step("features.list", "The features of the deployment", { limit: 5 }),
+  step("features.get", "Read the current definition before changing its default", { featureKey: "advanced_reports" }),
+  step("features.setDefault", "Turn the default on for organizations without an override", { featureKey: "advanced_reports", defaultEnabled: true }, 200, {
+    ifMatch: (c) => c.last("features.get").version,
+  }),
 
   // Provisioning
   step("organizations.create", "Sign-up: an organization with its first Owner", { name: "Initech", owner: { subject: "founder-7" } }, 201, { idempotencyKey: "signup-7f3a" }),
