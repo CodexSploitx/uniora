@@ -1,6 +1,6 @@
 import { UnioraError, inferErrorCode } from "../shared/errors.js";
 import type { FeatureErrorCode } from "../shared/errors.js";
-import type { EffectiveFeature, Feature, FeatureChangeMeta, FeatureDefinition } from "./types.js";
+import type { EffectiveFeature, Feature, FeatureChangeMeta, FeatureDefinition, VersionedFeatureDefinition } from "./types.js";
 
 export class FeatureError extends UnioraError {
   constructor(message: string, code?: FeatureErrorCode) {
@@ -16,6 +16,11 @@ export interface FeatureToggleOptions extends FeatureChangeMeta {
    * override yet"); otherwise the call fails with `feature_version_conflict` and nothing changes. Omitted: last write wins.
    */
   expectedVersion?: number;
+}
+
+export interface SetFeatureDefaultOptions {
+  /** Apply only if this is still the definition's version. */
+  expectedVersion: number;
 }
 
 export interface RegisterFeatureInput {
@@ -64,7 +69,25 @@ export interface FeatureUsage {
   sampleOrganizationIds: string[];
 }
 
-export interface FeatureRepository {
+interface FeatureDefaultRepository {
+  /** Looks up a definition by its exact key, including its current version. */
+  findByKey(key: string): Promise<VersionedFeatureDefinition | undefined>;
+  /**
+   * Changes the default for organizations without overrides. Explicit overrides and catalog metadata are preserved.
+   * Turning the default on clears the kill-switch reason and date. Every accepted write advances the version.
+   * Rejects unknown keys and stale versions (`feature_unknown`, `feature_definition_version_conflict`).
+   */
+  setDefault(key: string, defaultEnabled: boolean, options: SetFeatureDefaultOptions): Promise<VersionedFeatureDefinition>;
+}
+
+/** A backend with an exact definition lookup and guarded default changes. */
+export interface VersionedFeatureRepository extends FeatureRepository {
+  register(input: RegisterFeatureInput): Promise<VersionedFeatureDefinition>;
+  findByKey: FeatureDefaultRepository["findByKey"];
+  setDefault: FeatureDefaultRepository["setDefault"];
+}
+
+export interface FeatureRepository extends Partial<FeatureDefaultRepository> {
   /**
    * Creates or updates a catalog entry — idempotent upsert, same contract
    * as `PermissionRepository.register` (re-registering the same `key`
@@ -112,7 +135,7 @@ export interface FeatureRepository {
   /**
    * Kill switch: turns the feature off in EVERY organization — all overrides that were on are switched off
    * and the feature's default becomes off, so organizations without an override are covered too. To bring
-   * it back, `register` it again with `defaultEnabled: true` and/or `enable` it per organization.
+   * it back, use `setDefault` and/or `enable` it per organization.
    * Rejects (`feature_unknown`) for an unregistered key.
    */
   disableEverywhere(key: string, meta?: FeatureChangeMeta): Promise<DisableEverywhereResult>;
@@ -145,6 +168,15 @@ export interface FeatureRepository {
    * disabled for this key are removed as part of the same operation.
    */
   unregister(key: string): Promise<void>;
+}
+
+/** Validates the input to the guarded catalog write for every backend. */
+export function assertFeatureDefaultInput(defaultEnabled: boolean, options: SetFeatureDefaultOptions): number {
+  const version = options?.expectedVersion;
+  if (typeof defaultEnabled !== "boolean" || !Number.isSafeInteger(version) || version < 1) {
+    throw new FeatureError("setDefault requires a boolean and a positive expectedVersion.", "feature_invalid");
+  }
+  return version;
 }
 
 /** The most organizations `listEffectiveMany` resolves in one call. */

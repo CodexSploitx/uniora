@@ -120,8 +120,8 @@ export interface RouteSpec<Pa extends ObjectSchema | undefined = undefined, Q ex
    * profit from knowing the person is who they say, like `authorize`, which also takes the session facts from it.)
    */
   readonly actorToken?: boolean;
-  /** Accepts `If-Match` (the version the caller last saw) and refuses a stale one with 412. Any other route refuses the header. */
-  readonly ifMatch?: boolean;
+  /** Accepts (or requires) `If-Match` and refuses a stale version with 412. */
+  readonly ifMatch?: boolean | "required";
   /** Answers with the `ETag` of the resource it returns (its version). */
   readonly etag?: boolean;
   /** Accepts `Idempotency-Key`: a retry with the same key cannot repeat the change. Any other route refuses the header. */
@@ -154,7 +154,7 @@ export interface Route {
   readonly verifiedActorOnly: boolean;
   readonly platform: boolean;
   readonly actorToken: boolean;
-  readonly ifMatch: boolean;
+  readonly ifMatch: boolean | "required";
   readonly etag: boolean;
   readonly idempotent: boolean;
   readonly allOrganizations: boolean;

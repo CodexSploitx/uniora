@@ -61,6 +61,7 @@ Errors are `application/problem+json` (RFC 9457):
 | `organizations:read` | Read organizations, members, roles, permissions, features, teams and policies. |
 | `organizations:create` | Create an organization together with its first Owner. |
 | `organizations:delete` | Delete an organization for good (its data goes; a tombstone stays). Irreversible: give it only to a trusted backend or job, with every organization. **Sensitive.** |
+| `features:write` | Change global feature defaults for organizations without overrides. Requires a client with every organization. **Sensitive.** |
 | `profiles:write` | Store the name, e-mail and avatar URL of the people of your application. A person's profile is the same in every organization, so it needs a client with every organization. |
 | `members:write` | Assign and remove roles, block, suspend and remove members, on behalf of a user. **Sensitive.** |
 | `roles:write` | Create, edit and delete roles and their permissions, on behalf of a user. **Sensitive.** |
@@ -113,6 +114,8 @@ Errors are `application/problem+json` (RFC 9457):
 - **Catalog**
   - [`GET /v1/permissions`](#permissions-list): The permission catalog
   - [`GET /v1/features`](#features-list): The feature catalog
+  - [`GET /v1/features/:featureKey`](#features-get): Read a feature definition
+  - [`PATCH /v1/features/:featureKey/default`](#features-setdefault): Change the default of a feature
 - **Teams**
   - [`GET /v1/organizations/:organizationId/teams`](#teams-list): List an organization's teams
   - [`GET /v1/organizations/:organizationId/teams/:teamId`](#teams-get): Get a team
@@ -942,6 +945,12 @@ HTTP/1.1 200 OK
 
 {
   "items": [
+    {
+      "key": "advanced_reports",
+      "enabled": false,
+      "reason": "default",
+      "defaultEnabled": false
+    },
     {
       "key": "legacy_exports",
       "enabled": false,
@@ -3709,7 +3718,7 @@ Every feature the project has registered, with its default and parent. What an o
 | `items[].defaultEnabled` | boolean |  |
 | `items[].parentKey` | string (≤ 200 chars), may be absent |  |
 | `items[].reason` | string (≤ 500 chars), may be absent | Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise. |
-| `items[].updatedAt` | string (date-time), may be absent | When the kill switch last turned the default off. Absent if it never did. |
+| `items[].updatedAt` | string (date-time), may be absent | When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on. |
 | `nextCursor` | string (≤ 600 chars) or `null` | Pass it back as `cursor` for the next page; `null` on the last one. |
 
 **Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
@@ -3734,6 +3743,11 @@ HTTP/1.1 200 OK
 {
   "items": [
     {
+      "key": "advanced_reports",
+      "name": "Advanced reports",
+      "defaultEnabled": false
+    },
+    {
       "key": "legacy_exports",
       "name": "Legacy exports",
       "defaultEnabled": false,
@@ -3742,6 +3756,134 @@ HTTP/1.1 200 OK
     }
   ],
   "nextCursor": null
+}
+```
+
+### `GET /v1/features/:featureKey`  <a id="features-get"></a>
+
+**Read a feature definition** · operation `features.get`
+
+Read the definition for an exact catalog key and its current version. Use its ETag as If-Match to update the default.
+
+- **Scope:** `organizations:read`
+- **Kind:** application (your backend asks as itself)
+- **Changes data:** no
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `featureKey` | string (1–200 chars) | yes | (in the path) The feature's exact catalog key. |
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `key` | string (≤ 200 chars) |  |
+| `name` | string (≤ 200 chars) |  |
+| `description` | string (≤ 1000 chars), may be absent |  |
+| `defaultEnabled` | boolean |  |
+| `parentKey` | string (≤ 200 chars), may be absent |  |
+| `reason` | string (≤ 500 chars), may be absent | Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise. |
+| `updatedAt` | string (date-time), may be absent | When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on. |
+| `version` | integer (1–999999999999999) | The feature definition's current version. Pass it as If-Match to change the default. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `feature_defaults_unsupported`
+- `404` `feature_unknown`
+
+**Example: Read the current definition before changing its default**
+
+```bash
+curl -X GET "https://uniora.example.com/v1/features/advanced_reports" \
+  -H "Authorization: Bearer $UNIORA_API_KEY"
+```
+
+```ts
+const result = await uniora.features.get({ featureKey: "advanced_reports" });
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "4"
+
+{
+  "key": "advanced_reports",
+  "name": "Advanced reports",
+  "defaultEnabled": false,
+  "version": 4
+}
+```
+
+### `PATCH /v1/features/:featureKey/default`  <a id="features-setdefault"></a>
+
+**Change the default of a feature** · operation `features.setDefault`
+
+Change what organizations without an override receive. Explicit overrides and the parent relationship stay intact. Turning the default on clears the kill-switch reason and date. The supplied version must still be current, even if the request sets the same value. Every successful write returns a new version and is audited.
+
+- **Scope:** `features:write`
+- **Kind:** application (your backend asks as itself)
+- **Changes data:** yes (refused with `503 read_only` while the server is read-only)
+- **Client:** one that may reach every organization (`*`)
+- **`If-Match`:** required. Send the version you last saw; a stale one is a `412` and nothing changes
+- **`ETag`:** the answer carries the version of the resource
+
+**Request**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `featureKey` | string (1–200 chars) | yes | (in the path) The feature's exact catalog key. |
+| `defaultEnabled` | boolean | yes | Whether organizations without an override get the feature, subject to its parent. |
+
+**Response `200`**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `key` | string (≤ 200 chars) |  |
+| `name` | string (≤ 200 chars) |  |
+| `description` | string (≤ 1000 chars), may be absent |  |
+| `defaultEnabled` | boolean |  |
+| `parentKey` | string (≤ 200 chars), may be absent |  |
+| `reason` | string (≤ 500 chars), may be absent | Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise. |
+| `updatedAt` | string (date-time), may be absent | When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on. |
+| `version` | integer (1–999999999999999) | The feature definition's current version. Pass it as If-Match to change the default. |
+
+**Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
+
+- `400` `feature_defaults_unsupported`
+- `404` `feature_unknown`
+- `412` `feature_definition_version_conflict`
+
+**Example: Turn the default on for organizations without an override**
+
+```bash
+curl -X PATCH "https://uniora.example.com/v1/features/advanced_reports/default" \
+  -H "Authorization: Bearer $UNIORA_API_KEY" \
+  -H 'If-Match: "4"' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "defaultEnabled": true
+  }'
+```
+
+```ts
+const result = await uniora.features.setDefault(
+  { featureKey: "advanced_reports", defaultEnabled: true },
+  { ifMatch: 4 },
+);
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "5"
+
+{
+  "key": "advanced_reports",
+  "name": "Advanced reports",
+  "defaultEnabled": true,
+  "version": 5
 }
 ```
 

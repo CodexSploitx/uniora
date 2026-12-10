@@ -68,7 +68,9 @@ type Delegated<K extends OperationId> = Meta<K>["delegated"] extends true ? { re
 /** A platform call speaks for a platform OPERATOR, and only with their own token: there is no asserted operator. */
 type Operated<K extends OperationId> = Meta<K>["platform"] extends true ? { readonly operatorToken: string } : { readonly operatorToken?: never };
 type TokenTaken<K extends OperationId> = Meta<K>["actorToken"] extends true ? { readonly actorToken?: string } : unknown;
-type Versioned<K extends OperationId> = Meta<K>["ifMatch"] extends true ? { readonly ifMatch?: number } : unknown;
+type Versioned<K extends OperationId> = Meta<K>["ifMatch"] extends "required"
+  ? { readonly ifMatch: number }
+  : Meta<K>["ifMatch"] extends true ? { readonly ifMatch?: number } : unknown;
 type Idempotent<K extends OperationId> = Meta<K>["idempotent"] extends true ? { readonly idempotencyKey?: string } : unknown;
 
 /** The options of one operation: the common ones, plus the actor when it is a delegated call, `ifMatch` when it takes a version and `idempotencyKey` when it takes one. */
@@ -77,13 +79,13 @@ export type InputOf<K extends OperationId> = Operations[K]["input"];
 export type OutputOf<K extends OperationId> = Operations[K]["output"];
 
 type NeedsInput<T> = Record<string, never> extends T ? false : {} extends T ? false : true;
-/** A delegated or platform call must say who it speaks for, so its options are not optional. */
-type NeedsWho<K extends OperationId> = Meta<K>["delegated"] extends true ? true : Meta<K>["platform"] extends true ? true : false;
+/** Some operations require call options for the actor, operator or version. */
+type NeedsOptions<K extends OperationId> = Meta<K> extends { delegated: true } | { platform: true } | { ifMatch: "required" } ? true : false;
 type Args<K extends OperationId> = NeedsInput<InputOf<K>> extends true
-  ? NeedsWho<K> extends true
+  ? NeedsOptions<K> extends true
     ? [input: InputOf<K>, options: OptionsOf<K>]
     : [input: InputOf<K>, options?: OptionsOf<K>]
-  : NeedsWho<K> extends true
+  : NeedsOptions<K> extends true
     ? [input: InputOf<K> | undefined, options: OptionsOf<K>]
     : [input?: InputOf<K>, options?: OptionsOf<K>];
 
@@ -276,6 +278,9 @@ export function createUnioraClient(options: UnioraClientOptions): UnioraClient {
       if (typeof actorToken !== "string" || actorToken === "") throw new TypeError(`${operationId}: \`actorToken\` must be the end user's token.`);
       assertHeaderToken(actorToken, "`actorToken`", operationId);
       headers["uniora-actor-token"] = actorToken;
+    }
+    if (operation.ifMatch === "required" && callOptions.ifMatch === undefined) {
+      throw new TypeError(`${operationId}: pass the version you last saw in \`ifMatch\`.`);
     }
     if (callOptions.ifMatch !== undefined) {
       if (!operation.ifMatch) throw new TypeError(`${operationId}: this call takes no version.`);

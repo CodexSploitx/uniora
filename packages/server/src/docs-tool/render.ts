@@ -244,7 +244,7 @@ function operationSection(route: Route, examples: readonly Recorded[]): string {
       `- **Kind:** ${route.platform ? "platform (speaks for a platform operator, with their own token)" : route.delegated ? "delegated (speaks for an end user)" : "application (your backend asks as itself)"}`,
       `- **Changes data:** ${route.write ? "yes (refused with `503 read_only` while the server is read-only)" : "no"}`,
       ...(route.allOrganizations ? ["- **Client:** one that may reach every organization (`*`)"] : []),
-      ...(route.ifMatch ? ["- **`If-Match`:** send the version you last saw; a stale one is a `412` and nothing changes"] : []),
+      ...(route.ifMatch ? [`- **\`If-Match\`:** ${route.ifMatch === "required" ? "required. Send" : "send"} the version you last saw; a stale one is a \`412\` and nothing changes`] : []),
       ...(route.etag ? ["- **`ETag`:** the answer carries the version of the resource"] : []),
       ...(route.idempotent ? ["- **`Idempotency-Key`:** accepted, so a retry cannot repeat the change"] : []),
     ].join("\n"),

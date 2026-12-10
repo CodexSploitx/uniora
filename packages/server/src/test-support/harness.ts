@@ -25,6 +25,7 @@ export const ALL_SCOPES: ApiScope[] = [
   "organizations:create",
   "organizations:delete",
   "profiles:write",
+  "features:write",
   "members:write",
   "roles:write",
   "teams:write",

@@ -134,6 +134,7 @@ export type {
   Feature,
   FeatureChangeMeta,
   FeatureDefinition,
+  VersionedFeatureDefinition,
 } from "./feature/types.js";
 export type {
   DisableEverywhereResult,
@@ -142,10 +143,12 @@ export type {
   FeatureUsage,
   RegisterFeatureInput,
   SearchFeaturesOptions,
+  SetFeatureDefaultOptions,
+  VersionedFeatureRepository,
 } from "./feature/repository.js";
 export type { RetireFeatureOptions, RetireFeatureResult } from "./feature/retire.js";
 export { retireFeature } from "./feature/retire.js";
-export { FeatureError, MAX_EFFECTIVE_MANY, assertEffectiveManyInput, sanitizeFeatureChangeReason } from "./feature/repository.js";
+export { FeatureError, MAX_EFFECTIVE_MANY, assertEffectiveManyInput, assertFeatureDefaultInput, sanitizeFeatureChangeReason } from "./feature/repository.js";
 export { MAX_FEATURE_DEPTH, assertValidFeatureParent, featureChain, featureRequirements, resolveEffectiveFeatures } from "./feature/effective.js";
 export { assertValidFeatureKey, resolveFeatureKey, sanitizeFeatureName } from "./feature/key.js";
 

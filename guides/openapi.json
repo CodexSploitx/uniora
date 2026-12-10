@@ -1066,7 +1066,7 @@
                           "updatedAt": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "When the kill switch last turned the default off. Absent if it never did."
+                            "description": "When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on."
                           }
                         },
                         "required": [
@@ -1161,6 +1161,486 @@
           },
           "503": {
             "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/features/{featureKey}": {
+      "get": {
+        "operationId": "features.get",
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Read a feature definition",
+        "description": "Read the definition for an exact catalog key and its current version. Use its ETag as If-Match to update the default.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "organizations:read",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": false,
+        "parameters": [
+          {
+            "name": "featureKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The feature's exact catalog key.",
+              "examples": [
+                "advanced_reports"
+              ]
+            },
+            "description": "The feature's exact catalog key."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "parentKey": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "description": "Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise."
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on."
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 999999999999999,
+                      "description": "The feature definition's current version. Pass it as If-Match to change the default.",
+                      "examples": [
+                        3
+                      ]
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name",
+                    "defaultEnabled",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_request`, `unexpected_body`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `feature_unknown`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `feature_defaults_unsupported`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `timeout`, `unavailable`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/features/{featureKey}/default": {
+      "patch": {
+        "operationId": "features.setDefault",
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Change the default of a feature",
+        "description": "Change what organizations without an override receive. Explicit overrides and the parent relationship stay intact. Turning the default on clears the kill-switch reason and date. The supplied version must still be current, even if the request sets the same value. Every successful write returns a new version and is audited.",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "MachineToken": []
+          }
+        ],
+        "x-uniora-scope": "features:write",
+        "x-uniora-delegated": false,
+        "x-uniora-platform": false,
+        "x-uniora-changes-data": true,
+        "parameters": [
+          {
+            "name": "featureKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "description": "The feature's exact catalog key.",
+              "examples": [
+                "advanced_reports"
+              ]
+            },
+            "description": "The feature's exact catalog key."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchRequired"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "defaultEnabled": {
+                    "type": "boolean",
+                    "description": "Whether organizations without an override get the feature, subject to its parent.",
+                    "examples": [
+                      true
+                    ]
+                  }
+                },
+                "required": [
+                  "defaultEnabled"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of the resource, quoted. Send it back as `If-Match`."
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "parentKey": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "description": "Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise."
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on."
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 999999999999999,
+                      "description": "The feature definition's current version. Pass it as If-Match to change the default.",
+                      "examples": [
+                        3
+                      ]
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name",
+                    "defaultEnabled",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request. `code` is one of: `invalid_json`, `invalid_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. `code` is one of: `unauthenticated`.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. `code` is one of: `forbidden`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. `code` is one of: `feature_unknown`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed. `code` is one of: `feature_definition_version_conflict`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large. `code` is one of: `body_too_large`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type. `code` is one of: `unsupported_media_type`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests. `code` is one of: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error. `code` is one of: `internal_error`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented. `code` is one of: `feature_defaults_unsupported`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. `code` is one of: `overloaded`, `read_only`, `timeout`, `unavailable`.",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -26876,6 +27356,19 @@
         },
         "description": "The `ETag` you last saw. If the resource has changed since, the answer is `412` and nothing is changed."
       },
+      "IfMatchRequired": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^(?:W/)?\"[1-9][0-9]{0,14}\"$",
+          "examples": [
+            "\"3\""
+          ]
+        },
+        "description": "The quoted version you last read. A missing or malformed header returns `400`; a stale version returns `412` without changing the resource."
+      },
       "IdempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
@@ -27778,6 +28271,10 @@
     },
     "organizations:delete": {
       "description": "Delete an organization for good (its data goes; a tombstone stays). Irreversible: give it only to a trusted backend or job, with every organization.",
+      "sensitive": true
+    },
+    "features:write": {
+      "description": "Change global feature defaults for organizations without overrides. Requires a client with every organization.",
       "sensitive": true
     },
     "profiles:write": {

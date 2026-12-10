@@ -34,6 +34,7 @@ export function toRequest(route: Route, input: Record<string, unknown>): { path:
 export async function runScenario(): Promise<Recorded[]> {
   const fixture = await startFixture("sqlite", async (backend) => ({ ...(await platformOptions(backend)), ...(await integrationsOptions(backend)), limits: { rateBurst: 1000, ratePerSecond: 1000 } }));
   try {
+    await fixture.backend.storage.features.register({ key: "advanced_reports", name: "Advanced reports" });
     const { token } = await fixture.issue({ name: "backend" });
     const results = new Map<string, unknown>();
     const saved = new Map<string, unknown>();

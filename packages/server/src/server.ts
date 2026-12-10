@@ -370,6 +370,9 @@ export function createUnioraServer(options: UnioraServerOptions): UnioraServer {
       if (req.headers["if-match"] !== undefined && !route.ifMatch) throw errors.invalidRequest([{ path: "If-Match", code: "unknown_field" }]);
       if (keyHeader !== undefined && (typeof keyHeader !== "string" || !IDEMPOTENCY_KEY.test(keyHeader))) throw errors.invalidRequest([{ path: "Idempotency-Key", code: "pattern" }]);
       const ifMatchHeader = req.headers["if-match"];
+      if (ifMatchHeader === undefined && route.ifMatch === "required") {
+        throw errors.invalidRequest([{ path: "If-Match", code: "required" }]);
+      }
       let ifMatch: number | undefined;
       if (ifMatchHeader !== undefined) {
         const parsed = typeof ifMatchHeader === "string" ? IF_MATCH.exec(ifMatchHeader.trim()) : null;

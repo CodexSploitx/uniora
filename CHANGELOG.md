@@ -4,6 +4,12 @@ All notable changes to UNIORA. Packages are released in lockstep, so one version
 
 ## Unreleased
 
+### Added
+
+- **Guarded feature defaults.** Use `features.findByKey(key)` and `features.setDefault(key, enabled, { expectedVersion })` to change the default while preserving organization overrides, the name, description and parent. A concurrent registration or kill switch makes the old version stale, even if the default was already off. Turning the default back on clears the kill-switch reason and date. The new `feature_definition_version_conflict` error is separate from conflicts on organization overrides. Audited storage records `feature.default_changed`.
+- **HTTP API.** `GET /v1/features/:featureKey` returns the definition with its `ETag`. `PATCH /v1/features/:featureKey/default` requires `If-Match` and the `features:write` scope on a client with every organization. It audits the API client and returns `412 feature_definition_version_conflict` for a stale version. Existing HTTP routes retain their response shapes. See [Changing a feature default](guides/server.md#changing-a-feature-default).
+- **Storage migrations.** PostgreSQL `0054_feature_definition_versions` and SQLite `0038_feature_definition_versions` give existing definitions a baseline version. Run `uniora migrate` before upgrading the applications that read the catalog. Custom storage implementations can opt in by implementing `findByKey` and `setDefault` with versioned definitions. The new routes return `501 feature_defaults_unsupported` until the backend supports them.
+
 ## 1.4.0 - 2026-12-02
 
 Minor release: new compatible feature. **Seats: invitations and members can take seats from an entitlement**, counted live (members plus invitations that can still be accepted), with `seats_exceeded` (409), `createSeatService`, the `usableAt` filter for the invitations that can still be accepted, a new route `GET /v1/organizations/:organizationId/seats` and **migrations**: PostgreSQL `0053_invitation_usable_index`, SQLite `0037_invitation_usable_index` (one partial index each). It is opt-in: without `seats` nothing changes. To adopt it, raise every `@uniora/*` package to `1.4.0`, run `uniora migrate`, and follow the steps under "To adopt" below. Custom storage backends must honour `usableAt` in `invitations.search`/`count` and give `tx.lock` real mutual exclusion ([Writing your own storage backend](guides/custom-backend.md)).

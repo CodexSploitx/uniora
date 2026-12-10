@@ -372,6 +372,26 @@ export interface Operations {
       createdAt: string;
     };
   };
+  /** Read a feature definition */
+  "features.get": {
+    input: {
+    /** The feature's exact catalog key. */
+    featureKey: string;
+  };
+    output: {
+      key: string;
+      name: string;
+      description?: string;
+      defaultEnabled: boolean;
+      parentKey?: string;
+      /** Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise. */
+      reason?: string;
+      /** When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on. */
+      updatedAt?: string;
+      /** The feature definition's current version. Pass it as If-Match to change the default. */
+      version: number;
+    };
+  };
   /** The feature catalog */
   "features.list": {
     input: {
@@ -391,10 +411,32 @@ export interface Operations {
         parentKey?: string;
         /** Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise. */
         reason?: string;
-        /** When the kill switch last turned the default off. Absent if it never did. */
+        /** When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on. */
         updatedAt?: string;
       }[];
       nextCursor: string | null;
+    };
+  };
+  /** Change the default of a feature */
+  "features.setDefault": {
+    input: {
+    /** The feature's exact catalog key. */
+    featureKey: string;
+    /** Whether organizations without an override get the feature, subject to its parent. */
+    defaultEnabled: boolean;
+  };
+    output: {
+      key: string;
+      name: string;
+      description?: string;
+      defaultEnabled: boolean;
+      parentKey?: string;
+      /** Why the kill switch (`disableEverywhere`) turned the default off, when it was given. Absent otherwise. */
+      reason?: string;
+      /** When the kill switch last turned the default off. Absent if it never did or the default was subsequently turned back on. */
+      updatedAt?: string;
+      /** The feature definition's current version. Pass it as If-Match to change the default. */
+      version: number;
     };
   };
   /** List the events your application declared */
@@ -2510,6 +2552,22 @@ export const OPERATIONS = {
     idempotent: false,
     status: 201,
   },
+  "features.get": {
+    method: "GET",
+    path: "/v1/features/:featureKey",
+    pathParams: ["featureKey"],
+    query: [],
+    body: [],
+    hasBody: false,
+    scope: "organizations:read",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: true,
+    ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
   "features.list": {
     method: "GET",
     path: "/v1/features",
@@ -2523,6 +2581,22 @@ export const OPERATIONS = {
     platform: false,
     safe: true,
     ifMatch: false,
+    idempotent: false,
+    status: 200,
+  },
+  "features.setDefault": {
+    method: "PATCH",
+    path: "/v1/features/:featureKey/default",
+    pathParams: ["featureKey"],
+    query: [],
+    body: ["defaultEnabled"],
+    hasBody: true,
+    scope: "features:write",
+    delegated: false,
+    actorToken: false,
+    platform: false,
+    safe: false,
+    ifMatch: "required",
     idempotent: false,
     status: 200,
   },

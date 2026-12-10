@@ -44,6 +44,8 @@ const unlocked = await engine.access.check({ identity, organizationId, permissio
 | Identity | `Identity`, `storage.identityLinks` (migrate providers without losing anything) |
 | Browser | `@uniora/core/validation`: the pure name, slug and key helpers, with no `node:*` import (see below) |
 
+To roll out a registered feature while keeping explicit organization overrides, read its definition with `storage.features.findByKey(key)` and pass its version to `storage.features.setDefault(key, true, { expectedVersion })`. A concurrent kill switch invalidates that version. See [Changing a feature default](https://github.com/CodexSploitx/uniora/blob/main/guides/core-reference.md#changing-a-feature-default).
+
 ## Things to know
 
 - **Browser code imports `@uniora/core/validation`, not the root.** The root entry point includes server-only parts (`node:crypto`, `node:net`), which a client bundle cannot read (`UnhandledSchemeError` in `next dev` with webpack). The subpath exports only the pure helpers (`sanitizeOrganizationName`, `resolveOrganizationSlug`, `assertValidRoleKey`, …), the same functions the server runs. Validating in the browser is a convenience; the server stays the authority. See [the reference](https://github.com/CodexSploitx/uniora/blob/main/guides/core-reference.md#browser-code-uniorecorevalidation).

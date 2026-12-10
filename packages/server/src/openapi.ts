@@ -35,6 +35,7 @@ const TAGS: Readonly<Record<string, { name: string; description: string }>> = {
 /** Statuses for the codes whose status is not what their shape says. */
 const STATUS: Readonly<Record<string, number>> = {
   invalid_request: 400,
+  feature_defaults_unsupported: 501,
   invalid_cursor: 400,
   invalid_json: 400,
   unexpected_body: 400,
@@ -162,7 +163,9 @@ function operation(route: Route): Json {
   } else if (route.actorToken || route.platform) {
     headers.push({ $ref: "#/components/parameters/ActorToken" });
   }
-  if (route.ifMatch) headers.push({ $ref: "#/components/parameters/IfMatch" });
+  if (route.ifMatch) {
+    headers.push({ $ref: `#/components/parameters/${route.ifMatch === "required" ? "IfMatchRequired" : "IfMatch"}` });
+  }
   if (route.idempotent) headers.push({ $ref: "#/components/parameters/IdempotencyKey" });
 
   const successHeaders: Json = {
@@ -300,6 +303,13 @@ export function buildOpenApiDocument(options: OpenApiOptions = {}): Json {
           required: false,
           schema: { type: "string", pattern: '^(?:W/)?"\\d+"$', examples: ['"3"'] },
           description: "The `ETag` you last saw. If the resource has changed since, the answer is `412` and nothing is changed.",
+        },
+        IfMatchRequired: {
+          name: "If-Match",
+          in: "header",
+          required: true,
+          schema: { type: "string", pattern: '^(?:W/)?"[1-9][0-9]{0,14}"$', examples: ['"3"'] },
+          description: "The quoted version you last read. A missing or malformed header returns `400`; a stale version returns `412` without changing the resource.",
         },
         IdempotencyKey: {
           name: "Idempotency-Key",

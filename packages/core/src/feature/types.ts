@@ -33,6 +33,8 @@ export interface Feature {
  */
 export interface FeatureDefinition {
   readonly key: string;
+  /** Definition version, independent of organization overrides. Provided by backends that support guarded defaults. */
+  readonly version?: number;
   name: string;
   description?: string;
   /**
@@ -49,11 +51,15 @@ export interface FeatureDefinition {
   /**
    * Why the feature's default was switched off by `disableEverywhere` (the kill switch), when the caller gave a reason.
    * Lets every organization without an override be told why the feature is unavailable (`EffectiveFeature.defaultReason`)
-   * without reading the audit log. Re-registering with `defaultEnabled: false` keeps it; `defaultEnabled: true` clears it.
+   * without reading the audit log. Re-registering with `defaultEnabled: false` keeps it; `defaultEnabled: true` clears it. `setDefault` follows the same rule.
    */
   reason?: string;
-  /** When `disableEverywhere` last switched the default off. Absent if it never did (or after re-registering with `defaultEnabled: true`). */
+  /** When `disableEverywhere` last switched the default off. Absent if it never did or the default was subsequently turned back on. */
   updatedAt?: Date;
+}
+
+export interface VersionedFeatureDefinition extends FeatureDefinition {
+  readonly version: number;
 }
 
 /** Who changed a feature and why — stored on the override and surfaced in `Feature` / `listEffective`. */

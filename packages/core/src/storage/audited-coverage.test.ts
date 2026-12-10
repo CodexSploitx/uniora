@@ -31,7 +31,8 @@ describe("createAuditedStorage: every mutation is audited, with standard names",
 
   it("only records action names from the standard catalog, each with the actor", async () => {
     const raw = createMemoryStorage();
-    const audited = createTrustedPolicyStorage(createTrustedTeamStorage(createAuditedStorage(raw, { actor }), { actor, reason: "audit coverage test" }), { actor, reason: "audit coverage test" });
+    const auditedStorage = createAuditedStorage(raw, { actor });
+    const audited = createTrustedPolicyStorage(createTrustedTeamStorage(auditedStorage, { actor, reason: "audit coverage test" }), { actor, reason: "audit coverage test" });
     await audited.organizations.create({ id: "org", name: "Acme" });
     await audited.organizations.rename("org", "Acme 2");
     await audited.organizations.update("org", { name: "Acme 3", slug: "acme-3" });
@@ -59,6 +60,8 @@ describe("createAuditedStorage: every mutation is audited, with standard names",
     await audited.features.disable("org", "agenda");
     await audited.features.setMany("org", { agenda: true });
     await audited.features.disableEverywhere("agenda");
+    const stopped = await auditedStorage.features.findByKey("agenda");
+    await auditedStorage.features.setDefault("agenda", true, { expectedVersion: stopped!.version });
     const owner = await audited.roles.createOwnerRole({ id: "owner", organizationId: "org" });
     const staff = await audited.roles.create({ id: "staff", organizationId: "org", name: "Staff" });
     await audited.roles.grantPermission(staff.id, "reports.read");

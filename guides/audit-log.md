@@ -25,7 +25,7 @@ Standard action names are in `AUDIT_ACTIONS` (`isStandardAuditAction(name)` tell
 | Membership | `membership.created`, `.deleted`, `.left`, `.blocked`, `.suspended`, `.unblocked`, `.role_assigned`, `.role_unassigned`, `.owner_role_assigned`, `.owner_role_unassigned` |
 | Role | `role.created`, `.owner_created`, `.renamed`, `.updated`, `.cloned`, `.permissions_replaced`, `.deleted`, `.permission_granted`, `.permission_revoked` |
 | Permission | `permission.registered`, `.unregistered` |
-| Feature | `feature.registered`, `.unregistered`, `.enabled`, `.disabled`, `.bulk_changed`, `.disabled_everywhere` |
+| Feature | `feature.registered`, `.unregistered`, `.enabled`, `.disabled`, `.bulk_changed`, `.disabled_everywhere`, `.default_changed` |
 | Entitlement | `entitlement.defined`, `.removed`, `.limit_changed`, `.limit_cleared` (consuming is not audited) |
 | Support grant | `support_grant.created`, `.revoked` |
 | Team | `team.created`, `.updated`, `.archived`, `.restored`, `.deleted`, `.owner_changed`, `.manager_changed` |

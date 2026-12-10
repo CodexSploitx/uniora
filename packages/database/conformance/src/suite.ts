@@ -1,3 +1,4 @@
+import type { VersionedFeatureRepository } from "@uniora/core";
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createAuditedStorage,
@@ -682,6 +683,78 @@ export function defineStorageConformance(harness: StorageHarness, adapterSpecifi
           }),
         ).rejects.toThrow("boom");
         expect(await storage.features.isEnabled("org-1", "a")).toBe(false);
+      });
+
+      it("setDefault conserva la definición, las excepciones y la dependencia del padre", async () => {
+        const storage = harness.storage();
+        const features = storage.features as VersionedFeatureRepository;
+        await seedOrganizations(storage, ["org-1", "org-2"]);
+        await features.register({ key: "reports", name: "Reports" });
+        const draft = await features.register({ key: "advanced", name: "Advanced", description: "Exports", parentKey: "reports" });
+        await features.disable("org-1", "advanced", { reason: "Contract exception" });
+        const overrides = await features.listByOrganization("org-1");
+
+        const enabled = await features.setDefault("advanced", true, { expectedVersion: draft.version });
+        expect(enabled).toEqual({ ...draft, version: expect.any(Number), defaultEnabled: true });
+        expect(enabled.version).toBeGreaterThan(draft.version);
+        expect(await features.findByKey("advanced")).toEqual(enabled);
+        expect(await features.listByOrganization("org-1")).toEqual(overrides);
+        expect(await features.isEnabled("org-2", "advanced")).toBe(false);
+
+        await features.enable("org-2", "reports");
+        expect(await features.isEnabled("org-2", "advanced")).toBe(true);
+        expect(await features.isEnabled("org-1", "advanced")).toBe(false);
+      });
+
+      it("setDefault rechaza una versión anterior al apagado incluso si el valor ya estaba apagado", async () => {
+        const features = harness.storage().features as VersionedFeatureRepository;
+        const draft = await features.register({ key: "reports", name: "Reports" });
+        await features.disableEverywhere("reports", { reason: "Incident" });
+        const stopped = (await features.findByKey("reports"))!;
+        expect(stopped).toMatchObject({ defaultEnabled: false, reason: "Incident", updatedAt: expect.any(Date) });
+        await expect(features.setDefault("reports", true, { expectedVersion: draft.version }))
+          .rejects.toMatchObject({ code: "feature_definition_version_conflict" });
+        expect(await features.findByKey("reports")).toEqual(stopped);
+
+        const stillOff = await features.setDefault("reports", false, { expectedVersion: stopped.version });
+        expect(stillOff).toEqual({ ...stopped, version: expect.any(Number) });
+        expect(stillOff.version).toBeGreaterThan(stopped.version);
+        const promoted = await features.setDefault("reports", true, { expectedVersion: stillOff.version });
+        expect(promoted.defaultEnabled).toBe(true);
+        expect(promoted.reason).toBeUndefined();
+        expect(promoted.updatedAt).toBeUndefined();
+      });
+
+      it("setDefault rechaza versiones de antes de registrar, retirar y volver a registrar una función", async () => {
+        const features = harness.storage().features as VersionedFeatureRepository;
+        const first = await features.register({ key: "reports", name: "Reports" });
+        const renamed = await features.register({ key: "reports", name: "New reports" });
+        await expect(features.setDefault("reports", true, { expectedVersion: first.version }))
+          .rejects.toMatchObject({ code: "feature_definition_version_conflict" });
+        await features.unregister("reports");
+        expect(await features.findByKey("reports")).toBeUndefined();
+        await expect(features.setDefault("reports", true, { expectedVersion: renamed.version }))
+          .rejects.toMatchObject({ code: "feature_unknown" });
+
+        await features.register({ key: "reports", name: "Recreated reports" });
+        await expect(features.setDefault("reports", true, { expectedVersion: renamed.version }))
+          .rejects.toMatchObject({ code: "feature_definition_version_conflict" });
+        await expect(features.setDefault("reports", true, { expectedVersion: 0 }))
+          .rejects.toMatchObject({ code: "feature_invalid" });
+      });
+
+      it("solo acepta un cambio concurrente con la misma versión de definición", async () => {
+        const features = harness.storage().features as VersionedFeatureRepository;
+        const { version } = await features.register({ key: "reports", name: "Reports" });
+        const results = await Promise.allSettled([
+          features.setDefault("reports", true, { expectedVersion: version }),
+          features.setDefault("reports", false, { expectedVersion: version }),
+        ]);
+        const winner = results.find((result) => result.status === "fulfilled");
+        expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+        expect(results.find((result) => result.status === "rejected"))
+          .toMatchObject({ reason: { code: "feature_definition_version_conflict" } });
+        expect(await features.findByKey("reports")).toEqual(winner?.value);
       });
 
       it("disableEverywhere apaga la función en todas las organizaciones, también donde no había fila, y permite desregistrarla", async () => {

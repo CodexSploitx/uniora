@@ -8,7 +8,7 @@ describe("FeatureRepository", () => {
 
     const definition = await storage.features.register({ name: "Advanced Reports" });
 
-    expect(definition).toEqual({ key: "advanced_reports", name: "Advanced Reports", description: undefined, defaultEnabled: false });
+    expect(definition).toEqual({ key: "advanced_reports", name: "Advanced Reports", description: undefined, defaultEnabled: false, version: expect.any(Number) });
   });
 
   it("register() acepta un key explícito distinto del derivado del nombre", async () => {
@@ -29,12 +29,13 @@ describe("FeatureRepository", () => {
 
   it("register() es un upsert idempotente: re-registrar el mismo key actualiza su definición", async () => {
     const storage = createMemoryStorage();
-    await storage.features.register({ key: "advanced_reports", name: "Advanced Reports" });
+    const first = await storage.features.register({ key: "advanced_reports", name: "Advanced Reports" });
 
-    await storage.features.register({ key: "advanced_reports", name: "Advanced Reports v2", description: "..." });
+    const updated = await storage.features.register({ key: "advanced_reports", name: "Advanced Reports v2", description: "..." });
 
     const [definition] = await storage.features.listCatalog();
-    expect(definition).toEqual({ key: "advanced_reports", name: "Advanced Reports v2", description: "...", defaultEnabled: false });
+    expect(definition).toEqual({ key: "advanced_reports", name: "Advanced Reports v2", description: "...", defaultEnabled: false, version: updated.version });
+    expect(updated.version).toBeGreaterThan(first.version);
   });
 
   it("rechaza enable()/disable() de un key nunca registrado (fail-closed)", async () => {

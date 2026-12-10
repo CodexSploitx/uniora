@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { UnioraStorage, UnioraTransaction } from "@uniora/core";
+import type { UnioraStorage, UnioraTransaction, VersionedFeatureRepository } from "@uniora/core";
 import type { Queryable } from "./queryable.js";
 import { createOrganizationRepository } from "./repositories/organization.js";
 import { createMembershipRepository } from "./repositories/membership.js";
@@ -18,7 +18,7 @@ import { createPolicyRepository } from "./repositories/policy.js";
 import { createProfileRepository } from "./repositories/profile.js";
 import { createOrganizationDeletionRepository } from "./repositories/organization-deletion.js";
 
-function createTransactionScope(db: Queryable, pool?: Pool): UnioraTransaction {
+function createTransactionScope(db: Queryable, pool?: Pool): UnioraTransaction<VersionedFeatureRepository> {
   // Built once and passed into `createIdentityLinkRepository` too: `link()`
   // self-audits (docs/security-pentest-2026-09-24.md Hallazgo 5) through the
   // exact same `AuditLogRepository` implementation everything else uses,
@@ -62,12 +62,12 @@ function createTransactionScope(db: Queryable, pool?: Pool): UnioraTransaction {
  * PostgreSQL implementation of `UnioraStorage` (docs/PROYECT.md §18).
  * Run `applyMigrations(pool)` once before using this in a fresh database.
  */
-export function createPostgresStorage(pool: Pool): UnioraStorage {
+export function createPostgresStorage(pool: Pool): UnioraStorage<VersionedFeatureRepository> {
   const bound = createTransactionScope(pool, pool);
 
   return {
     ...bound,
-    async transaction<T>(callback: (tx: UnioraTransaction) => Promise<T>): Promise<T> {
+    async transaction<T>(callback: (tx: UnioraTransaction<VersionedFeatureRepository>) => Promise<T>): Promise<T> {
       const client = await pool.connect();
       try {
         await client.query("begin");

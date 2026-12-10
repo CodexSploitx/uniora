@@ -32,6 +32,15 @@ const result = await uniora.organizations.delete({ organizationId, confirmSlug: 
 // result.state is "deleted", or "deleting": send the same call again to continue. Read it later with uniora.organizations.deletion({ organizationId }).
 ```
 
+To roll out a feature, use a backend key with `organizations:read` and `features:write` that covers every organization:
+
+```ts
+const pilot = await uniora.features.get({ featureKey: "advanced_reports" });
+const updated = await uniora.features.setDefault({ featureKey: pilot.key, defaultEnabled: true }, { ifMatch: pilot.version });
+```
+
+The response contains the updated definition. A stale version returns HTTP 412. Re-read the catalog before making a new decision. See [Changing a feature default](https://github.com/CodexSploitx/uniora/blob/main/guides/server.md#changing-a-feature-default).
+
 - Every operation is a typed method, generated from the server's route table.
 - Retries with backoff only where they cannot repeat a change; an `Idempotency-Key` is added for the calls that create something.
 - Refuses to run in a browser, to send the key over plain `http:` (except to this machine) and to print the key.
