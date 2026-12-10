@@ -516,10 +516,9 @@ export function defineStorageConformance(harness: StorageHarness, adapterSpecifi
       const definition = await storage.features.register({ name: "Advanced Reports" });
       expect(definition).toMatchObject({ key: "advanced_reports", name: "Advanced Reports" });
 
-      await storage.features.register({ key: "advanced_reports", name: "Advanced Reports v2", description: "..." });
-
-      const catalog = await storage.features.listCatalog();
-      expect(catalog).toContainEqual({ key: "advanced_reports", name: "Advanced Reports v2", description: "...", defaultEnabled: false });
+      const updated = await storage.features.register({ key: "advanced_reports", name: "Advanced Reports v2", description: "..." });
+      expect(updated).toMatchObject({ key: "advanced_reports", name: "Advanced Reports v2", description: "...", defaultEnabled: false });
+      expect(await storage.features.listCatalog()).toEqual([updated]);
     });
 
     describe("features — valor por defecto, jerarquía, operaciones masivas y metadatos", () => {
