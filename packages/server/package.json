@@ -54,7 +54,7 @@
     "@uniora/postgres": "workspace:^",
     "@uniora/sqlite": "workspace:^",
     "@uniora/storage-conformance": "workspace:^",
-    "better-sqlite3": "^13.0.3",
+    "better-sqlite3": "^13.2.0",
     "pg": "^8.23.1",
     "typescript": "^5.6.3",
     "vitest": "^5.0.5"
