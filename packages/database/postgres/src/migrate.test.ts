@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { applyMigrations, getMigrationStatus, listMigrationIds, listMigrations, MigrationError } from "./migrate.js";
+import { createPostgresStorage } from "./storage.js";
 
 /**
  * Base de datos PROPIA de este archivo (no `uniora_test`): vitest corre los
@@ -147,6 +148,9 @@ describe("migration ledger", () => {
 
   it("una base anterior al ledger (schema sin ledger) se re-migra una vez y queda registrada", async () => {
     await applyMigrations(pool);
+    const { features } = createPostgresStorage(pool);
+    const original = await features.register({ key: "reports", name: "Reports" });
+    const updated = await features.setDefault(original.key, true, { expectedVersion: original.version });
     await pool.query("drop table uniora.schema_migrations");
 
     expect((await getMigrationStatus(pool)).ledgerPresent).toBe(false);
@@ -154,6 +158,11 @@ describe("migration ledger", () => {
     const result = await applyMigrations(pool);
     expect(result.applied).toEqual(listMigrationIds());
     expect((await getMigrationStatus(pool)).pending).toEqual([]);
+    expect(await features.findByKey(original.key)).toEqual(updated);
+    await expect(features.setDefault(original.key, false, { expectedVersion: original.version }))
+      .rejects.toMatchObject({ code: "feature_definition_version_conflict" });
+    const subsequent = await features.setDefault(original.key, false, { expectedVersion: updated.version });
+    expect(subsequent.version).toBeGreaterThan(updated.version);
   });
 
   it("detecta una migración modificada tras aplicarse y se niega a seguir sin aplicar nada", async () => {
