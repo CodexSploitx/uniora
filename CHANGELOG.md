@@ -4,6 +4,10 @@ All notable changes to UNIORA. Packages are released in lockstep, so one version
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-10
+
+Compatible release with guarded feature defaults. Run `uniora migrate` before deploying the new packages. PostgreSQL application roles with column-level catalog grants also need `SELECT (version)` on `uniora.feature_definitions` before the application upgrade. The migration keeps existing catalog writes working without a new sequence grant.
+
 ### Added
 
 - **Guarded feature defaults.** Use `features.findByKey(key)` and `features.setDefault(key, enabled, { expectedVersion })` to change the default while preserving organization overrides, the name, description and parent. A concurrent registration or kill switch makes the old version stale, even if the default was already off. Turning the default back on clears the kill-switch reason and date. The new `feature_definition_version_conflict` error is separate from conflicts on organization overrides. Audited storage records `feature.default_changed`.
