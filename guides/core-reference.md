@@ -300,7 +300,7 @@ Versions are opaque numbers. Each registration, kill-switch call and accepted `s
 
 On `feature_definition_version_conflict`, fetch the current definition and review the change before trying again, especially if it carries an incident reason. Unknown keys fail with `feature_unknown`, and missing or invalid arguments fail with `feature_invalid`. Wrap the storage in `createAuditedStorage(storage, { actor })` to record `feature.default_changed` in the same database transaction.
 
-Upgrade the UNIORA packages and run `uniora migrate` before starting the new code. Existing catalog entries and overrides keep their values. Replace any read-and-register rollout with the guarded call. For external clients, see [Changing a feature default over HTTP](server.md#changing-a-feature-default).
+Upgrade the UNIORA packages and run `uniora migrate` before starting the new code. Existing catalog entries and overrides keep their values. Replace any read-and-register rollout with the guarded call. Seed the catalog entry once for keys whose defaults the rollout process manages. A startup or sync job that still calls `register` on one of those keys will apply its own default again, including `false` when the field is omitted. For external clients, see [Changing a feature default over HTTP](server.md#changing-a-feature-default).
 
 ### Retiring a feature: `retireFeature`
 

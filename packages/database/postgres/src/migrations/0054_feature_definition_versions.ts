@@ -8,12 +8,18 @@ alter table uniora.feature_definitions add column if not exists version bigint n
 create sequence if not exists uniora.feature_definition_version_seq as bigint start with 2 maxvalue 999999999999999;
 
 create or replace function uniora.bump_feature_definition_version() returns trigger
-language plpgsql as $$
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
 begin
   new.version := nextval('uniora.feature_definition_version_seq');
   return new;
 end
 $$;
+
+-- Existing catalog writers keep their table privileges. Only the trigger advances this sequence as its owner.
+revoke all on function uniora.bump_feature_definition_version() from public;
 
 drop trigger if exists uniora_feature_definition_version on uniora.feature_definitions;
 create trigger uniora_feature_definition_version

@@ -35,7 +35,6 @@ const TAGS: Readonly<Record<string, { name: string; description: string }>> = {
 /** Statuses for the codes whose status is not what their shape says. */
 const STATUS: Readonly<Record<string, number>> = {
   invalid_request: 400,
-  feature_defaults_unsupported: 501,
   invalid_cursor: 400,
   invalid_json: 400,
   unexpected_body: 400,

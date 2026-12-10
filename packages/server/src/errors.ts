@@ -68,6 +68,7 @@ const SERVER_FAULT = /_authorization_required$|^access_storage_not_guarded$|^sea
 
 /** The HTTP status of a domain error, from the stable shape of its code. Unknown codes are the caller's fault (400), never a 5xx. */
 export function statusForCode(code: string): number {
+  if (code === "feature_defaults_unsupported") return 501;
   if (/_not_found$|_unknown$/.test(code)) return 404;
   if (/_version_conflict$/.test(code)) return 412;
   if (/_forbidden$|_escalation$|_self_change$|_target_stronger$|_owner_protected$/.test(code)) return 403;

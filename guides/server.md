@@ -334,7 +334,11 @@ With raw HTTP, read `GET /v1/features/:featureKey` and send its quoted `ETag` as
 
 A missing or invalid `If-Match` returns `400 invalid_request`. A stale version returns `412 feature_definition_version_conflict`. Read the definition again and review any recent kill-switch reason before deciding whether to submit a new update. An unknown key returns `404 feature_unknown`. A custom storage backend without this capability returns `501 feature_defaults_unsupported`.
 
-Run `uniora migrate` before deploying the updated server. PostgreSQL application roles that use explicit sequence grants need `USAGE` on `uniora.feature_definition_version_seq`. Use a trusted client with `organizations:read` to read and `features:write` with `organizations: "*"` to write. Existing credentials without that write scope keep their current access. [Embedded usage](core-reference.md#changing-a-feature-default) covers callers that access storage directly.
+Run `uniora migrate` before deploying the updated server. Use a trusted client with `organizations:read` to read and `features:write` with `organizations: "*"` to write. Existing credentials without that write scope keep their current access.
+
+For a feature whose default is managed through the API, use catalog registration only to seed it. A startup job that continues to re-register the same key can overwrite a successful rollout, including by omitting `defaultEnabled` (which writes `false`). Stop managing that key's default through repeated registration before adopting the API.
+
+[Embedded usage](core-reference.md#changing-a-feature-default) covers callers that access storage directly.
 
 ### Changes on behalf of an end user
 

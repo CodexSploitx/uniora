@@ -3791,8 +3791,8 @@ Read the definition for an exact catalog key and its current version. Use its ET
 
 **Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
 
-- `400` `feature_defaults_unsupported`
 - `404` `feature_unknown`
+- `501` `feature_defaults_unsupported`
 
 **Example: Read the current definition before changing its default**
 
@@ -3852,9 +3852,9 @@ Change what organizations without an override receive. Explicit overrides and th
 
 **Errors of this operation** (besides the ones every call can meet: see [Errors](#errors))
 
-- `400` `feature_defaults_unsupported`
 - `404` `feature_unknown`
 - `412` `feature_definition_version_conflict`
+- `501` `feature_defaults_unsupported`
 
 **Example: Turn the default on for organizations without an override**
 

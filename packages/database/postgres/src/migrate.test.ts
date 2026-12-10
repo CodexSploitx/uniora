@@ -165,6 +165,38 @@ describe("migration ledger", () => {
     expect(subsequent.version).toBeGreaterThan(updated.version);
   });
 
+  it("mantiene activos los escritores del catálogo sin conceder acceso a la secuencia nueva", async () => {
+    await applyMigrations(pool);
+    const { features } = createPostgresStorage(pool);
+    const original = await features.register({ key: "reports", name: "Reports", defaultEnabled: true });
+    const connection = await pool.connect();
+    try {
+      await connection.query("begin");
+      await connection.query(`
+        create role feature_catalog_writer;
+        grant usage on schema uniora to feature_catalog_writer;
+        grant select, insert, update on uniora.feature_definitions to feature_catalog_writer;
+        set local role feature_catalog_writer;
+      `);
+      const privilege = await connection.query<{ allowed: boolean }>(
+        "select has_sequence_privilege(current_user, 'uniora.feature_definition_version_seq', 'USAGE') as allowed",
+      );
+      expect(privilege.rows[0]?.allowed).toBe(false);
+      await connection.query(`
+        insert into uniora.feature_definitions (key, name) values ('new_reports', 'New reports');
+        update uniora.feature_definitions set default_enabled = false, default_reason = 'Incident' where key = 'reports';
+      `);
+      const result = await connection.query<{ version: string; default_reason: string }>(
+        "select version, default_reason from uniora.feature_definitions where key = 'reports'",
+      );
+      expect(result.rows[0]?.default_reason).toBe("Incident");
+      expect(Number(result.rows[0]?.version)).toBeGreaterThan(original.version);
+    } finally {
+      await connection.query("rollback");
+      connection.release();
+    }
+  });
+
   it("detecta una migración modificada tras aplicarse y se niega a seguir sin aplicar nada", async () => {
     await applyMigrations(pool);
     const last = listMigrationIds().at(-1) as string;
