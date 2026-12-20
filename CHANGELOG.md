@@ -4,6 +4,10 @@ All notable changes to UNIORA. Packages are released in lockstep, so one version
 
 ## Unreleased
 
+### Fixed
+
+- OSS Scanner Docker preflight preserves Linux line endings on Windows, fails on unsuccessful checks, and gives PostgreSQL integration tests a bounded deadline in slower containers. No runtime or public API changes.
+
 ## 1.5.0 - 2026-12-10
 
 Compatible release with guarded feature defaults. Run `uniora migrate` before deploying the new packages. PostgreSQL application roles with column-level catalog grants also need `SELECT (version)` on `uniora.feature_definitions` before the application upgrade. The migration keeps existing catalog writes working without a new sequence grant.
