@@ -96,7 +96,7 @@ describe("migration ledger", () => {
     await pool.query("drop table uniora.schema_migrations");
     const result = await applyMigrations(pool);
     expect(result.applied).toEqual(listMigrationIds());
-  });
+  }, 30_000); // Three full migration passes can exceed Vitest's default in Docker.
 
   it("0031 normaliza los nombres de rol que ya existen y no falla con duplicados heredados", async () => {
     const migrations = listMigrations();
