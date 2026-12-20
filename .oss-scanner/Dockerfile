@@ -55,10 +55,11 @@ RUN uniora-pg start \
     && su postgres -c "psql -v ON_ERROR_STOP=1 -c \"alter user postgres password 'uniora'\" -c 'create database uniora'" \
     && uniora-pg stop
 
-# Run the whole suite so you know the image works (typecheck + tests against Postgres, SQLite and memory),
-# but do not let a failing test abort the build. Re-run it from /src with: uniora-pg start && pnpm -r test
-RUN uniora-pg start \
-    && (pnpm -r typecheck && pnpm -r test || echo "WARNING: typecheck/tests reported failures") \
-    ; uniora-pg stop
+# Fail the build on a failed check, and stop the temporary database on exit either way.
+RUN set -eu; \
+    uniora-pg start; \
+    trap 'uniora-pg stop' EXIT; \
+    pnpm -r typecheck; \
+    pnpm -r --workspace-concurrency=1 test
 
 CMD ["bash"]

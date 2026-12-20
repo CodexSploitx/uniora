@@ -4,3 +4,6 @@
 guides/server-api.md text eol=lf
 guides/openapi.json text eol=lf
 packages/client/src/generated.ts text eol=lf
+
+# Docker heredocs run under Linux even when the checkout is on Windows.
+.oss-scanner/Dockerfile text eol=lf
