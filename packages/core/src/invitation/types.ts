@@ -49,6 +49,9 @@ export interface Invitation {
   delivery: InvitationDelivery;
 }
 
+/** Servers and mail clients rarely agree on the time, so a link is not refused the instant it expires. */
+const CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
+
 export function isInvitationUsable(invitation: Pick<Invitation, "status" | "expiresAt">, now: Date): boolean {
-  return invitation.status === "pending" && invitation.expiresAt.getTime() > now.getTime();
+  return invitation.status === "pending" && invitation.expiresAt.getTime() + CLOCK_SKEW_MS > now.getTime();
 }
