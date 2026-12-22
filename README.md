@@ -419,3 +419,4 @@ UNIORA is **open source** under the [Apache License 2.0](LICENSE) — an [OSI-ap
 
 That's a plain-language summary; the [`LICENSE`](LICENSE) file is the only thing that governs.
 <!-- PR watch test: harmless one-line change to verify external PR detection. -->
+<!-- PR watch test: second harmless commit. -->
